@@ -35,8 +35,8 @@ Este arquivo vale para qualquer IA: Gemini 4 Argon (Antigravity), Claude Opus 5.
 ```powershell
 Set-Location F:\NAS\Cods\Rust\RRS
 cargo build                      # desenvolvimento
-cargo test                       # 103 testes em 25/10/2026; todos devem passar
-cargo clippy --all-targets       # 8 avisos antigos conhecidos; não deixe aparecer aviso novo
+cargo test                       # 132 testes em 12/11/2026; todos devem passar
+cargo clippy --all-targets       # 0 avisos em 12/11/2026; não deixe aparecer aviso
 cargo build --release            # .exe final (cerca de 4 min no NAS)
 ```
 
@@ -95,6 +95,15 @@ Linha de comando útil: `search`, `show dono/repo`, `verify dono/repo`, `downloa
 - Interface: confira na tela com o banco separado (seção 3) e descreva o que viu.
 
 ## 6. Estado em 25/10/2026
+
+**Rodada do Claude em 12/11/2026** (pesquisa em `F:\NAS\Cods\Rust\PESQUISA-MELHORIAS-RAS-RRS-12.11.26.md`; commits `4cbdcea`, `4903108`, `f1bda0b`, `da7de46`). Regras novas que os testes cobram:
+- Todo cliente HTTP tem `connect_timeout` e `timeout` (ou `read_timeout` no download).
+- Mensagem de download só diz "verificado" com conferência real: digest do GitHub **ou** SHA-256 publicado junto do arquivo (`arquivo.sha256`, `.sha256sum`, `SHA256SUMS`, `checksums.txt`, regra do eget). Hash diferente apaga o arquivo.
+- `.zip` é extraído em Rust (crate `zip`): caminho com `..` ou absoluto é erro (e não cai no PowerShell), link simbólico é ignorado. O PowerShell só entra para compressão que o crate não lê. Atualização por `.zip` escolhe o `.exe` numa extração separada e não limpa `app/` (saves).
+- Escolha do instalador compara **palavras inteiras** do nome (`darwin` não é Windows; `client` não é `cli`); em Windows ARM prefere `arm64`. Testes `plataforma_pelo_nome_usa_palavras_inteiras` e `escolhe_o_instalador_certo` (item 4 dos próximos passos, menos `normalize_repo_name`).
+- Autoatualização (`autoupdate.rs`, Configurações › Atualização da RRS): release mais nova de `fabricioriva98-jpg/riva-rust-store`, só troca o `.exe` (crate `self-replace`) se o digest do GitHub conferir; não roda em build de desenvolvimento. Opção "Incluir pré-releases" (`settings.incluir_prereleases`) vale para as checagens de atualização (`Forge::newest_release`).
+- `sigstore-verification` foi testado e **não compila** com o Rust 1.99 (erro de tipo dentro do crate `sigstore` 0.13, e ele puxa `aws-lc-sys`); o atestado segue pelo `gh`. Cargo.toml/lock foram restaurados.
+- 132 testes; clippy sem nenhum aviso.
 
 **Revisão do Claude das rodadas do Antigravity de 25/10** (feita em 25/10, conferida em 30/10 sobre o commit `4cbdcea`). O Fabricio pediu só o registro: nada foi corrigido. Pendentes:
 - **R1. Selo de confiável sem verificação real (fere a regra 7).** 155 dos 157 apps estão como "🟢 CONFIÁVEL"; 146 têm a atestação não conferida (campo vazio) e 65 não têm `digest` SHA-256 em nenhum asset (47 deles com nota 90 ou mais); 36 trazem a nota "Repositório verificado e oficial", que nenhuma verificação do código gera. O texto abaixo chama os 157 de "verificados". Os 26 links de download a seguir dão 404 (conferido em 30/10 com `curl -I -L` no primeiro asset de cada um): zellij, atuin, eza, navi, presenterm, broot, erdtree, dolphin, rpcs3, duckstation, flycast, RetroArch, ares, OpenTTD, jak-project, sm64ex, uqm, hedgewars, Craft, rizin, mitmproxy, stable-diffusion-webui, ComfyUI, text-generation-webui, whisper.cpp e anything-llm. [Inferência] Esses itens foram escritos à mão, com nomes de arquivo supostos.
@@ -339,7 +348,7 @@ Próximos passos — Proposta (pendente), em ordem:
 1. O Fabricio registra o OAuth App e testa login, publicar/despublicar o perfil e a comunidade (passos acima).
 2. O Fabricio gera a chave oficial (`C:\cargo-target\rrs\release\gitstore.exe catalog-keygen --out <arquivo fora do vault>`); a chave pública vai para `catalog_sign::TRUSTED_KEYS`; escolher onde hospedar `catalog.json` e `catalog.json.sig`.
 3. Mover `target\` para fora do vault (`target-dir`).
-4. Testes para `pick_best_asset`, `platform_of` e `normalize_repo_name` (funções puras ainda sem teste).
+4. Teste para `normalize_repo_name` (`pick_best_asset` e `platform_of` ganharam testes em 12/11).
 5. Traduzir para o inglês as notas da auditoria (geradas em português em `verify.rs`) e as mensagens da barra de status.
 6. Rodar o Claude Security (scan) e o `cargo audit` (não instalado).
 
