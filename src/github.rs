@@ -262,9 +262,21 @@ fn urlencode(s: &str) -> String {
         .collect()
 }
 
+/// Palavras do nome do arquivo (separadas por `-`, `_`, `.` etc.), em minúsculas.
+/// Comparar palavras inteiras evita que "darwin" pareça "win" ou "client" pareça "cli"
+/// (regra do eget/ubi).
+fn name_words(lower: &str) -> Vec<&str> {
+    lower
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .collect()
+}
+
 /// Plataforma de um arquivo de release, ou `None` se for arquivo auxiliar/código-fonte.
 pub fn platform_of(name: &str) -> Option<&'static str> {
     let n = name.to_lowercase();
+    let words = name_words(&n);
+    let has_word = |ws: &[&str]| words.iter().any(|w| ws.contains(w));
     let ends = |exts: &[&str]| exts.iter().any(|e| n.ends_with(e));
 
     // Ignorar assinaturas, hashes, símbolos de debug, código-fonte e metadados de atualizadores
@@ -310,13 +322,16 @@ pub fn platform_of(name: &str) -> Option<&'static str> {
         if n.starts_with("snapshot_") {
             return Some("windows");
         }
-        if n.contains("win") || n.contains("msvc") || n.contains("msys2") || n.contains("mxe") {
+        // Antes era `contains("win")`, que pegava "darwin" (macOS) como Windows.
+        if words.iter().any(|w| w.starts_with("win") || w.ends_with("msvc"))
+            || has_word(&["msys2", "mxe", "mingw", "mingw64"])
+        {
             return Some("windows");
         }
-        if n.contains("linux") || n.contains("ubuntu") || n.contains("fedora") || n.contains("debian") {
+        if has_word(&["linux", "ubuntu", "fedora", "debian", "musl", "gnu"]) {
             return Some("linux");
         }
-        if n.contains("mac") || n.contains("osx") || n.contains("darwin") {
+        if has_word(&["mac", "macos", "macosx", "osx", "darwin", "apple"]) {
             return Some("macos");
         }
         if n.contains("android") {
@@ -333,12 +348,15 @@ pub fn pick_best_asset(assets: &[Asset]) -> Option<usize> {
     }
     let current_os = std::env::consts::OS;
     let is_64 = std::env::consts::ARCH == "x86_64";
+    let is_arm64 = std::env::consts::ARCH == "aarch64";
 
     assets
         .iter()
         .enumerate()
         .map(|(idx, a)| {
             let n = a.name.to_lowercase();
+            let words = name_words(&n);
+            let has_word = |ws: &[&str]| words.iter().any(|w| ws.contains(w));
             let plat = platform_of(&a.name).unwrap_or("");
             let mut score: i32 = 0;
 
@@ -361,7 +379,14 @@ pub fn pick_best_asset(assets: &[Asset]) -> Option<usize> {
                 score += 10;
             }
 
-            // Arquitetura
+            // Arquitetura. No Windows ARM, preferir arm64; x64 ainda roda por emulação.
+            if is_arm64 {
+                if has_word(&["arm64", "aarch64"]) {
+                    score += 25;
+                } else if has_word(&["x64", "x86_64", "amd64", "win64"]) {
+                    score -= 10;
+                }
+            }
             if is_64 {
                 let is_x64_name = n.contains("x64")
                     || n.contains("x86_64")
@@ -388,7 +413,8 @@ pub fn pick_best_asset(assets: &[Asset]) -> Option<usize> {
             }
 
             // Penalizar pacotes de servidor, não assinados ou linha de comando quando há cliente gráfico
-            if n.contains("server") || n.contains("headless") || n.contains("cli") {
+            // Palavra inteira: "client" não é "cli" e "observer" não é "server".
+            if has_word(&["server", "headless", "cli"]) {
                 score -= 40;
             }
             if n.contains("unsigned") {
@@ -444,5 +470,59 @@ mod tests {
         assert_eq!(inst.len(), 1);
         assert_eq!(inst[0].name, "app-2.0-win64-setup.exe");
         assert_eq!(list[1].installable_assets()[0].digest, None);
+    }
+
+    fn asset(name: &str) -> Asset {
+        Asset {
+            name: name.into(),
+            size: 1,
+            browser_download_url: format!("https://x/{name}"),
+            digest: None,
+        }
+    }
+
+    #[test]
+    fn plataforma_pelo_nome_usa_palavras_inteiras() {
+        // "darwin" contém "win": antes virava Windows.
+        assert_eq!(platform_of("ripgrep-14.1.0-x86_64-apple-darwin.tar.gz"), Some("macos"));
+        assert_eq!(platform_of("tool-darwin-arm64.zip"), Some("macos"));
+        assert_eq!(platform_of("tool-x86_64-pc-windows-msvc.zip"), Some("windows"));
+        assert_eq!(platform_of("tool-win64.zip"), Some("windows"));
+        assert_eq!(platform_of("tool-x86_64-unknown-linux-musl.tar.gz"), Some("linux"));
+        assert_eq!(platform_of("app-setup.exe"), Some("windows"));
+        assert_eq!(platform_of("app.apk"), Some("android"));
+        assert_eq!(platform_of("app.exe.sha256"), None);
+        assert_eq!(platform_of("source-code.zip"), None);
+        assert_eq!(platform_of("twinkle-tools.zip"), None, "\"twinkle\" não é Windows");
+    }
+
+    #[test]
+    fn escolhe_o_instalador_certo() {
+        let pick = |names: &[&str]| {
+            let list: Vec<Asset> = names.iter().map(|n| asset(n)).collect();
+            pick_best_asset(&list).map(|i| list[i].name.clone())
+        };
+        assert_eq!(pick(&[]), None);
+        // "client" não é penalizado como "cli".
+        assert_eq!(
+            pick(&["app-cli-x64.zip", "app-client-win64.zip"]).as_deref(),
+            Some("app-client-win64.zip")
+        );
+        // macOS com "darwin" não ganha do Windows.
+        assert_eq!(
+            pick(&["tool-darwin.zip", "tool-windows-x64.zip"]).as_deref(),
+            Some("tool-windows-x64.zip")
+        );
+        if std::env::consts::ARCH == "x86_64" && std::env::consts::OS == "windows" {
+            assert_eq!(
+                pick(&["app-arm64-setup.exe", "app-x64-setup.exe", "app-x86-setup.exe"]).as_deref(),
+                Some("app-x64-setup.exe")
+            );
+            assert_eq!(
+                pick(&["app-server-x64.exe", "app-x64.exe"]).as_deref(),
+                Some("app-x64.exe")
+            );
+            assert_eq!(pick(&["app.dmg", "app.AppImage", "app.msi"]).as_deref(), Some("app.msi"));
+        }
     }
 }

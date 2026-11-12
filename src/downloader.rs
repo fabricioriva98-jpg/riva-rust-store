@@ -249,6 +249,21 @@ pub async fn download_and_verify(
         }
     }
 
+    // Sem digest do GitHub (releases antigas, Codeberg, GitLab): procura o SHA-256 publicado
+    // junto do arquivo, como o eget faz (`arquivo.sha256`, `SHA256SUMS`, `checksums.txt`...).
+    let mut sidecar_source: Option<String> = None;
+    if !verified_digest {
+        if let Some((expected, source)) = published_sha256(&client, asset).await {
+            if computed_sha256 != expected {
+                let _ = std::fs::remove_file(&temp_path);
+                bail!(
+                    "ALERTA DE SEGURANÇA: O SHA-256 calculado ({computed_sha256}) NÃO CONFERE com o publicado em {source} ({expected})! O arquivo foi descartado."
+                );
+            }
+            sidecar_source = Some(source);
+        }
+    }
+
     if final_path.exists() {
         let _ = std::fs::remove_file(&final_path);
     }
@@ -261,31 +276,101 @@ pub async fn download_and_verify(
         _ => (final_path.clone(), false),
     };
 
-    let msg = if extracted && verified_digest {
-        format!(
-            "✅ Download concluído, SHA-256 verificado e aplicativo descompactado pronto para uso! ({})",
-            &computed_sha256[..12]
-        )
-    } else if extracted {
-        format!(
-            "✅ Download concluído e aplicativo descompactado. SHA-256 calculado: {} (release sem digest no GitHub, não verificado)",
-            &computed_sha256[..12]
-        )
-    } else if verified_digest {
-        format!("✅ Download concluído e SHA-256 verificado com o GitHub ({})", &computed_sha256[..12])
+    let short = &computed_sha256[..12];
+    let check = if verified_digest {
+        "SHA-256 verificado com o GitHub".to_string()
+    } else if let Some(src) = &sidecar_source {
+        format!("SHA-256 conferido com {src} publicado na release")
     } else {
-        format!(
-            "✅ Download concluído. SHA-256 calculado: {} (release antiga sem digest no GitHub)",
-            &computed_sha256[..12]
-        )
+        "SHA-256 calculado, sem hash publicado para conferir (não verificado)".to_string()
+    };
+    let msg = if extracted {
+        format!("✅ Download concluído e aplicativo descompactado. {check} ({short})")
+    } else {
+        format!("✅ Download concluído. {check} ({short})")
     };
 
     Ok(DownloadOutcome {
         path: effective_path,
         sha256: computed_sha256,
-        verified: verified_digest,
+        verified: verified_digest || sidecar_source.is_some(),
         message: format!("{msg} — {repo}"),
     })
+}
+
+/// Arquivos de hash que costumam vir junto do download, na mesma pasta da release.
+const CHECKSUM_LISTS: &[&str] = &["SHA256SUMS", "SHA256SUMS.txt", "sha256sums.txt", "checksums.txt"];
+/// Maior arquivo de hash aceito (evita baixar coisa grande achando que é lista de hash).
+const MAX_CHECKSUM_BYTES: usize = 1024 * 1024;
+
+/// Endereços onde procurar o SHA-256 de `asset`, na ordem: arquivo próprio, depois listas.
+pub fn checksum_candidates(asset: &Asset) -> Vec<(String, String)> {
+    let url = &asset.browser_download_url;
+    let Some(dir) = url.rfind('/').map(|i| &url[..=i]) else {
+        return Vec::new();
+    };
+    let mut out = vec![
+        (format!("{url}.sha256"), format!("{}.sha256", asset.name)),
+        (format!("{url}.sha256sum"), format!("{}.sha256sum", asset.name)),
+    ];
+    for list in CHECKSUM_LISTS {
+        out.push((format!("{dir}{list}"), (*list).to_string()));
+    }
+    out
+}
+
+/// Lê o SHA-256 de `file_name` num texto de hash. Aceita o formato do `sha256sum`
+/// (`HEX  nome` ou `HEX *nome`), o do BSD (`SHA256 (nome) = HEX`) e o arquivo só com o HEX.
+pub fn parse_checksum_text(text: &str, file_name: &str) -> Option<String> {
+    let is_hex = |s: &str| s.len() == 64 && s.chars().all(|c| c.is_ascii_hexdigit());
+    let base = |s: &str| {
+        let s = s.trim().trim_start_matches('*').trim_start_matches("./");
+        s.rsplit(['/', '\\']).next().unwrap_or(s).to_string()
+    };
+    let lines: Vec<&str> = text.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+    for line in &lines {
+        if let Some(rest) = line.strip_prefix("SHA256 (") {
+            if let Some((name, hex)) = rest.split_once(") = ") {
+                if base(name) == file_name && is_hex(hex.trim()) {
+                    return Some(hex.trim().to_lowercase());
+                }
+            }
+            continue;
+        }
+        let mut parts = line.split_whitespace();
+        let (Some(hex), name) = (parts.next(), parts.next()) else { continue };
+        if !is_hex(hex) {
+            continue;
+        }
+        match name {
+            Some(n) if base(n) == file_name => return Some(hex.to_lowercase()),
+            // Arquivo `nome.sha256` com só o HEX numa linha.
+            None if lines.len() == 1 => return Some(hex.to_lowercase()),
+            _ => {}
+        }
+    }
+    None
+}
+
+/// Procura o SHA-256 publicado junto do arquivo. `Some((hex, nome do arquivo de hash))`.
+async fn published_sha256(client: &reqwest::Client, asset: &Asset) -> Option<(String, String)> {
+    for (url, label) in checksum_candidates(asset) {
+        let Ok(resp) = client.get(&url).send().await else { continue };
+        if !resp.status().is_success() {
+            continue;
+        }
+        if resp.content_length().is_some_and(|n| n as usize > MAX_CHECKSUM_BYTES) {
+            continue;
+        }
+        let Ok(bytes) = resp.bytes().await else { continue };
+        if bytes.len() > MAX_CHECKSUM_BYTES {
+            continue;
+        }
+        if let Some(hex) = parse_checksum_text(&String::from_utf8_lossy(&bytes), &asset.name) {
+            return Some((hex, label));
+        }
+    }
+    None
 }
 
 /// Se o arquivo baixado for um arquivo `.zip`, descompacta em `target_dir/app/` e procura o executável principal.
@@ -322,8 +407,68 @@ pub fn extract_archive_if_needed(target_dir: &Path, archive_path: &Path, repo: &
     Ok(exe.is_file().then_some(exe))
 }
 
-/// Descompacta `archive_path` em `dest` (sobrescrevendo). `Ok(false)` se o PowerShell recusar o arquivo.
+/// Limite do total descompactado (jogos portáteis podem passar de vários GB).
+const MAX_UNZIPPED_BYTES: u64 = 32 * 1024 * 1024 * 1024;
+
+/// Descompacta `archive_path` em `dest` (sobrescrevendo). `Ok(false)` se não der para abrir.
+/// Primeiro em Rust (crate `zip`); o PowerShell só entra quando o .zip usa uma compressão que o
+/// crate não lê. Caminho inseguro no .zip é erro e **não** cai no PowerShell.
 fn expand_zip(archive_path: &Path, dest: &Path) -> Result<bool> {
+    match extract_zip_safely(archive_path, dest) {
+        Ok(()) => return Ok(true),
+        Err(e) if e.downcast_ref::<zip::result::ZipError>().is_some_and(|z| {
+            matches!(z, zip::result::ZipError::UnsupportedArchive(_))
+        }) => {}
+        Err(e) => return Err(e),
+    }
+    expand_zip_powershell(archive_path, dest)
+}
+
+/// Extrai o .zip sem deixar nada sair de `dest`: recusa nomes com `..` ou caminho absoluto
+/// (`enclosed_name`), ignora links simbólicos e não grava através de um link que já exista.
+pub fn extract_zip_safely(archive_path: &Path, dest: &Path) -> Result<()> {
+    let file = std::fs::File::open(archive_path)
+        .with_context(|| format!("não abriu {}", archive_path.display()))?;
+    let mut zip = zip::ZipArchive::new(file)?;
+    std::fs::create_dir_all(dest)?;
+    let mut total: u64 = 0;
+    for i in 0..zip.len() {
+        let mut entry = zip.by_index(i)?;
+        let Some(rel) = entry.enclosed_name() else {
+            let name = entry.name().map(|n| n.to_string()).unwrap_or_default();
+            bail!("ALERTA DE SEGURANÇA: o .zip tem um caminho que sairia da pasta: {name}");
+        };
+        if entry.is_symlink() {
+            continue;
+        }
+        let out = dest.join(&rel);
+        if out
+            .symlink_metadata()
+            .is_ok_and(|m| m.file_type().is_symlink())
+        {
+            bail!("ALERTA DE SEGURANÇA: o .zip tentaria gravar através de um link: {}", rel.display());
+        }
+        if entry.is_dir() {
+            std::fs::create_dir_all(&out)?;
+            continue;
+        }
+        total = total.saturating_add(entry.size());
+        if total > MAX_UNZIPPED_BYTES {
+            bail!("o .zip descompactado passaria de {} GB", MAX_UNZIPPED_BYTES >> 30);
+        }
+        if let Some(parent) = out.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        let mut f = std::fs::File::create(&out)
+            .with_context(|| format!("não criou {}", out.display()))?;
+        std::io::copy(&mut entry, &mut f)
+            .with_context(|| format!("falha ao extrair {}", rel.display()))?;
+    }
+    Ok(())
+}
+
+/// Reserva: `Expand-Archive` do PowerShell, para compressões que o crate `zip` não lê.
+fn expand_zip_powershell(archive_path: &Path, dest: &Path) -> Result<bool> {
     #[cfg(target_os = "windows")]
     {
         let p_str = archive_path.to_string_lossy().replace('\'', "''");
@@ -749,6 +894,144 @@ mod tests {
     }
 
     /// Servidor HTTP mínimo: responde `body` a uma única conexão.
+    /// Servidor HTTP mínimo com rotas: responde 404 ao que não estiver em `routes`.
+    /// Devolve a base (`http://127.0.0.1:porta`).
+    fn serve_routes(routes: Vec<(&'static str, Vec<u8>)>) -> String {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        std::thread::spawn(move || {
+            for stream in listener.incoming().take(20) {
+                let Ok(mut s) = stream else { continue };
+                use std::io::Read;
+                let mut buf = [0u8; 4096];
+                let n = s.read(&mut buf).unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]);
+                let path = req.split_whitespace().nth(1).unwrap_or("/").to_string();
+                match routes.iter().find(|(p, _)| *p == path) {
+                    Some((_, body)) => {
+                        let _ = write!(s, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+                        let _ = s.write_all(body);
+                    }
+                    None => {
+                        let _ = write!(s, "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                    }
+                }
+            }
+        });
+        format!("http://{addr}")
+    }
+
+    fn sha_hex(b: &[u8]) -> String {
+        format!("{:x}", Sha256::digest(b))
+    }
+
+    fn zip_with(path: &Path, entries: &[(&str, &[u8])], symlink: Option<(&str, &str)>) {
+        use zip::write::SimpleFileOptions;
+        let mut w = zip::ZipWriter::new(std::fs::File::create(path).unwrap());
+        for (name, data) in entries {
+            w.start_file(*name, SimpleFileOptions::default()).unwrap();
+            w.write_all(data).unwrap();
+        }
+        if let Some((name, target)) = symlink {
+            w.add_symlink(name, target, SimpleFileOptions::default()).unwrap();
+        }
+        w.finish().unwrap();
+    }
+
+    #[test]
+    fn zip_malicioso_nao_sai_da_pasta() {
+        let base = temp_dir("zip-mal");
+        let dest = base.join("app");
+
+        // `../fora.exe` sairia da pasta: erro, e nada é gravado fora.
+        let ruim = base.join("ruim.zip");
+        zip_with(&ruim, &[("ok.txt", b"a"), ("../fora.exe", b"MZ")], None);
+        let err = extract_zip_safely(&ruim, &dest).unwrap_err();
+        assert!(format!("{err:#}").contains("sairia da pasta"), "{err:#}");
+        assert!(!base.join("fora.exe").exists());
+        // E o download não cai no PowerShell para tentar de novo.
+        assert!(expand_zip(&ruim, &dest).is_err());
+
+        // Link simbólico dentro do .zip é ignorado; o resto é extraído.
+        let com_link = base.join("link.zip");
+        zip_with(&com_link, &[("bin/app.exe", b"MZ"), ("leia.txt", b"oi")], Some(("atalho", "../../Windows")));
+        extract_zip_safely(&com_link, &dest).unwrap();
+        assert!(dest.join("bin").join("app.exe").is_file());
+        assert!(dest.join("leia.txt").is_file());
+        assert!(dest.join("atalho").symlink_metadata().is_err(), "o link não pode ser criado");
+        std::fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn le_os_formatos_de_arquivo_de_hash() {
+        let h = "a".repeat(64);
+        let outro = "b".repeat(64);
+        assert_eq!(parse_checksum_text(&format!("{h}\n"), "app.exe"), Some(h.clone()));
+        assert_eq!(parse_checksum_text(&format!("{h}  app.exe\n"), "app.exe"), Some(h.clone()));
+        assert_eq!(parse_checksum_text(&format!("{outro} *outro.zip\n{h} *app.exe\n"), "app.exe"), Some(h.clone()));
+        assert_eq!(parse_checksum_text(&format!("{h}  ./dist/app.exe"), "app.exe"), Some(h.clone()));
+        assert_eq!(parse_checksum_text(&format!("SHA256 (app.exe) = {}", h.to_uppercase()), "app.exe"), Some(h.clone()));
+        // Lista sem o arquivo, hash curto ou texto qualquer: nada.
+        assert_eq!(parse_checksum_text(&format!("{outro}  outro.zip\n{h}  outro2.zip"), "app.exe"), None);
+        assert_eq!(parse_checksum_text("abc123  app.exe", "app.exe"), None);
+        assert_eq!(parse_checksum_text("<html>404</html>", "app.exe"), None);
+        // Com várias linhas, um HEX solto não vale para qualquer arquivo.
+        assert_eq!(parse_checksum_text(&format!("{h}\n{outro}"), "app.exe"), None);
+    }
+
+    #[test]
+    fn candidatos_ficam_na_mesma_pasta_da_release() {
+        let a = Asset {
+            name: "app.exe".into(),
+            size: 1,
+            browser_download_url: "https://github.com/d/r/releases/download/v1/app.exe".into(),
+            digest: None,
+        };
+        let urls: Vec<String> = checksum_candidates(&a).into_iter().map(|(u, _)| u).collect();
+        assert_eq!(urls[0], "https://github.com/d/r/releases/download/v1/app.exe.sha256");
+        assert!(urls.contains(&"https://github.com/d/r/releases/download/v1/SHA256SUMS".to_string()));
+        assert!(urls.iter().all(|u| u.starts_with("https://github.com/d/r/releases/download/v1/")));
+    }
+
+    #[test]
+    fn hash_publicado_na_release_confere_ou_descarta() {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let corpo = b"conteudo do instalador".to_vec();
+
+        // Certo: SHA256SUMS com o hash do arquivo.
+        let base = serve_routes(vec![
+            ("/v1/app.exe", corpo.clone()),
+            ("/v1/SHA256SUMS", format!("{}  app.exe\n", sha_hex(&corpo)).into_bytes()),
+        ]);
+        let dir = temp_dir("sidecar-ok");
+        let asset = Asset { name: "app.exe".into(), size: corpo.len() as u64, browser_download_url: format!("{base}/v1/app.exe"), digest: None };
+        let done = rt.block_on(download_and_verify("dono/app", &asset, &dir, None)).unwrap();
+        assert!(done.verified, "{}", done.message);
+        assert!(done.message.contains("SHA256SUMS"), "{}", done.message);
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        // Errado: `app.exe.sha256` com outro hash. O arquivo não pode ficar na pasta.
+        let base = serve_routes(vec![
+            ("/v1/app.exe", corpo.clone()),
+            ("/v1/app.exe.sha256", format!("{}\n", "0".repeat(64)).into_bytes()),
+        ]);
+        let dir = temp_dir("sidecar-ruim");
+        let asset = Asset { name: "app.exe".into(), size: corpo.len() as u64, browser_download_url: format!("{base}/v1/app.exe"), digest: None };
+        let err = rt.block_on(download_and_verify("dono/app", &asset, &dir, None)).unwrap_err();
+        assert!(format!("{err:#}").contains("NÃO CONFERE"), "{err:#}");
+        let pasta = dir.join("downloads").join("dono_app");
+        assert!(!pasta.join("app.exe").exists() && !pasta.join("app.exe.part").exists());
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        // Sem nenhum hash publicado: baixa, mas avisa que não verificou.
+        let base = serve_routes(vec![("/v1/app.exe", corpo.clone())]);
+        let dir = temp_dir("sidecar-nada");
+        let asset = Asset { name: "app.exe".into(), size: corpo.len() as u64, browser_download_url: format!("{base}/v1/app.exe"), digest: None };
+        let done = rt.block_on(download_and_verify("dono/app", &asset, &dir, None)).unwrap();
+        assert!(!done.verified && done.message.contains("não verificado"), "{}", done.message);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     fn serve_once(body: &'static [u8]) -> String {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap();
