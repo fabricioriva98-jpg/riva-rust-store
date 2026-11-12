@@ -230,6 +230,9 @@ const FEATURED_REPOS: &[&str] = &[
     "localsend/localsend",
 ];
 
+/// Lista de conversas: `Ok((Discussions ligadas?, conversas))` ou a mensagem de erro.
+type CommunityListResult = Result<(bool, Vec<crate::community::DiscussionSummary>), String>;
+
 pub struct StoreGui {
     db_path: String,
     catalog_path: PathBuf,
@@ -272,7 +275,7 @@ pub struct StoreGui {
     community_repo: String,
     /// `None` = comunidade geral da RRS; `Some(repo)` = conversas do app.
     community_target: Option<String>,
-    community_list: Option<(String, Result<(bool, Vec<crate::community::DiscussionSummary>), String>)>,
+    community_list: Option<(String, CommunityListResult)>,
     community_thread: Option<Result<crate::community::DiscussionThread, String>>,
     community_visited: bool,
     import_link_input: String,
@@ -807,7 +810,7 @@ impl StoreGui {
 
     fn sort_list(&self, list: &mut [App]) {
         match self.sort_by {
-            SortBy::Stars => list.sort_by(|a, b| b.stars.cmp(&a.stars)),
+            SortBy::Stars => list.sort_by_key(|a| std::cmp::Reverse(a.stars)),
             SortBy::Trust => {
                 list.sort_by(|a, b| b.trust_score.cmp(&a.trust_score).then(b.stars.cmp(&a.stars)))
             }

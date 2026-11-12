@@ -633,13 +633,12 @@ fn translate_if_else(line: &str) -> Option<(bool, String, bool)> {
         (true, r.trim())
     } else if let Some(r) = line.strip_prefix("else if") {
         (false, r.trim())
-    } else if let Some(r) = line.strip_prefix("if") {
+    } else {
+        let r = line.strip_prefix("if")?;
         if !r.starts_with(' ') && !r.starts_with('(') {
             return None;
         }
         (false, r.trim())
-    } else {
-        return None;
     };
 
     if !rest.starts_with('(') || !rest.ends_with('{') {

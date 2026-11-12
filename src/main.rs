@@ -30,7 +30,7 @@ mod winget;
 
 use anyhow::{bail, Context, Result};
 use clap::{Parser, Subcommand};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 #[derive(Parser)]
@@ -421,7 +421,7 @@ fn run_gui(db_path: String, catalog_path: PathBuf) -> Result<()> {
 
 async fn sync(
     conn: &rusqlite::Connection,
-    catalog_path: &PathBuf,
+    catalog_path: &Path,
     pages: u32,
     min_stars: u64,
     extra_queries: Vec<String>,
@@ -549,7 +549,7 @@ async fn save_repo_if_installable(
 
 async fn verify_cmd(
     conn: &rusqlite::Connection,
-    catalog_path: &PathBuf,
+    catalog_path: &Path,
     repo_name: &str,
     use_vt: bool,
     max_vt: usize,
@@ -734,7 +734,7 @@ async fn attestation_of_best(gh: &forge::Forge, full_name: &str, assets: &[githu
 
 async fn download_cmd(
     conn: &rusqlite::Connection,
-    catalog_path: &PathBuf,
+    catalog_path: &Path,
     repo_name: &str,
     tag: Option<&str>,
 ) -> Result<()> {
@@ -792,7 +792,7 @@ async fn download_cmd(
     Ok(())
 }
 
-async fn check_updates_cmd(conn: &rusqlite::Connection, catalog_path: &PathBuf) -> Result<()> {
+async fn check_updates_cmd(conn: &rusqlite::Connection, catalog_path: &Path) -> Result<()> {
     let all = db::list_all(conn)?;
     let installed: Vec<_> = all.into_iter().filter(|a| a.installed.is_some()).collect();
     if installed.is_empty() {
@@ -904,7 +904,7 @@ async fn translate_ai_cmd(
 }
 
 /// Ferramenta de terminal pelo nome do crate: crates.io → repositório → verificação → download.
-async fn crate_cmd(conn: &rusqlite::Connection, catalog_path: &PathBuf, name: &str) -> Result<()> {
+async fn crate_cmd(conn: &rusqlite::Connection, catalog_path: &Path, name: &str) -> Result<()> {
     let repo = crates_io::crate_repository(name).await?;
     println!("📦 {name} → {repo}");
     if db::get(conn, &repo)?.is_none() {

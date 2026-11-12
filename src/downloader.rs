@@ -298,25 +298,47 @@ pub fn extract_archive_if_needed(target_dir: &Path, archive_path: &Path, repo: &
     let extract_dir = target_dir.join("app");
     std::fs::create_dir_all(&extract_dir)?;
 
+    // O executável é escolhido numa extração separada, só com o conteúdo do .zip novo: na `app/`
+    // podem ter sobrado .exe da versão anterior (com outro nome), que não podem ser escolhidos.
+    // A `app/` não é limpa porque jogos portáteis guardam saves dentro dela.
+    let staging_dir = target_dir.join("app.extraindo");
+    let _ = std::fs::remove_dir_all(&staging_dir);
+    std::fs::create_dir_all(&staging_dir)?;
+    let best_rel = if expand_zip(archive_path, &staging_dir)? {
+        find_best_executable(&staging_dir, repo)
+            .and_then(|p| p.strip_prefix(&staging_dir).ok().map(Path::to_path_buf))
+    } else {
+        None
+    };
+    let _ = std::fs::remove_dir_all(&staging_dir);
+
+    let Some(best_rel) = best_rel else {
+        return Ok(None);
+    };
+    if !expand_zip(archive_path, &extract_dir)? {
+        return Ok(None);
+    }
+    let exe = extract_dir.join(best_rel);
+    Ok(exe.is_file().then_some(exe))
+}
+
+/// Descompacta `archive_path` em `dest` (sobrescrevendo). `Ok(false)` se o PowerShell recusar o arquivo.
+fn expand_zip(archive_path: &Path, dest: &Path) -> Result<bool> {
     #[cfg(target_os = "windows")]
     {
         let p_str = archive_path.to_string_lossy().replace('\'', "''");
-        let d_str = extract_dir.to_string_lossy().replace('\'', "''");
+        let d_str = dest.to_string_lossy().replace('\'', "''");
         let script = format!("Expand-Archive -LiteralPath '{p_str}' -DestinationPath '{d_str}' -Force");
         let status = std::process::Command::new("powershell")
             .args(["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", &script])
             .status()?;
-        if !status.success() {
-            return Ok(None);
-        }
+        Ok(status.success())
     }
-
-    // Busca recursiva pelo melhor executável (.exe)
-    if let Some(best_exe) = find_best_executable(&extract_dir, repo) {
-        return Ok(Some(best_exe));
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (archive_path, dest);
+        Ok(false)
     }
-
-    Ok(None)
 }
 
 fn find_best_executable(root: &Path, repo: &str) -> Option<PathBuf> {
@@ -904,5 +926,38 @@ mod tests {
         ] {
             assert!(!src.contains(&needle), "{name} voltou a chamar cmd.exe");
         }
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn atualizacao_por_zip_escolhe_o_exe_novo_e_preserva_a_pasta() {
+        let base = temp_dir("zip");
+        // Versão anterior: executável maior, com outro nome, e um save do jogo.
+        let app = base.join("app");
+        std::fs::create_dir_all(&app).unwrap();
+        std::fs::write(app.join("jogo-v1.exe"), vec![0u8; 4096]).unwrap();
+        std::fs::write(app.join("save.dat"), b"progresso").unwrap();
+        // Versão nova dentro do .zip.
+        let src = base.join("fonte");
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::write(src.join("jogo-v2.exe"), b"novo").unwrap();
+        let zip = base.join("jogo.zip");
+        let script = format!(
+            "Compress-Archive -Path '{}' -DestinationPath '{}'",
+            src.join("*").display(),
+            zip.display()
+        );
+        let ok = std::process::Command::new("powershell")
+            .args(["-NoProfile", "-NonInteractive", "-Command", &script])
+            .status()
+            .unwrap()
+            .success();
+        assert!(ok, "Compress-Archive falhou");
+
+        let exe = extract_archive_if_needed(&base, &zip, "dono/outro").unwrap().unwrap();
+        assert_eq!(exe, app.join("jogo-v2.exe"));
+        assert!(app.join("save.dat").exists(), "o save do jogo sumiu");
+        assert!(!base.join("app.extraindo").exists(), "pasta temporária ficou para trás");
+        std::fs::remove_dir_all(&base).unwrap();
     }
 }
