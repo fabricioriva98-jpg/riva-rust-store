@@ -1,5 +1,6 @@
 mod db;
 mod downloader;
+mod autoupdate;
 mod attestation;
 mod brand;
 mod catalog_sign;

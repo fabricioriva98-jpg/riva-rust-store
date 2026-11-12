@@ -37,6 +37,17 @@ pub fn tr(lang: Lang, pt: &str) -> String {
 
 /// (português, inglês)
 pub static TABLE: &[(&str, &str)] = &[
+    // Atualização da RRS e pré-releases
+    ("🔄 Atualização da RRS", "🔄 RRS update"),
+    ("Versão instalada:", "Installed version:"),
+    ("🔎 Procurar atualização", "🔎 Check for update"),
+    ("Procurando...", "Checking..."),
+    ("Você já está na versão mais nova.", "You already have the newest version."),
+    ("⬇ Baixar e atualizar", "⬇ Download and update"),
+    ("Atualizando...", "Updating..."),
+    ("Só atualiza se o SHA-256 do arquivo conferir com o publicado pelo GitHub. Depois, feche e abra a RRS.", "Only updates if the file's SHA-256 matches the one published by GitHub. Then close and reopen RRS."),
+    ("Incluir pré-releases ao procurar atualizações", "Include pre-releases when checking for updates"),
+    ("Pré-releases são versões de teste: chegam antes, mas podem ter erros.", "Pre-releases are test versions: they arrive earlier but may have bugs."),
     // Barra lateral
     ("🛡 CATÁLOGO VERIFICADO", "🛡 VERIFIED CATALOG"),
     ("EXPLORAR LOJA", "EXPLORE"),

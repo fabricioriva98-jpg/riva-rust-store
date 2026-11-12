@@ -161,6 +161,15 @@ impl Github {
         Ok(Some(resp.json().await?))
     }
 
+    /// Release mais nova. Com `include_prerelease`, conta também as pré-releases (versões de
+    /// teste), como a opção do Obtainium; sem ela, é a "latest" do GitHub.
+    pub async fn newest_release(&self, full_name: &str, include_prerelease: bool) -> Result<Option<Release>> {
+        if !include_prerelease {
+            return self.latest_release(full_name).await;
+        }
+        Ok(self.releases(full_name, 10).await?.into_iter().next())
+    }
+
     /// Releases publicadas (mais recentes primeiro), sem rascunhos.
     pub async fn releases(&self, full_name: &str, per_page: u32) -> Result<Vec<Release>> {
         let clean = normalize_repo_name(full_name);

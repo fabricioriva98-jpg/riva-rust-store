@@ -1,7 +1,7 @@
 //! Página de Configurações: conta do GitHub, perfil público, comunidade, idioma, chaves de API,
 //! catálogo online, biblioteca, catálogo local e informações do aplicativo.
 
-use super::{BgEvent, LoginState, StoreGui};
+use super::{BgEvent, LoginState, SelfUpdateState, StoreGui};
 use crate::i18n::{tr, Lang};
 use crate::{db, github_auth, social};
 use eframe::egui::{self, Color32, CornerRadius, RichText, Stroke};
@@ -47,6 +47,7 @@ impl StoreGui {
         self.settings_catalog_online(ui);
         self.settings_library(ui);
         self.settings_local_catalog(ui);
+        self.settings_self_update(ui);
         self.settings_about(ui);
     }
 
@@ -488,6 +489,14 @@ impl StoreGui {
                     let _ = db::set_setting(&conn, db::SETTING_AUTO_SYNC_DAILY, if auto_sync { "true" } else { "false" });
                 }
             }
+            let mut incl = self.include_prerelease;
+            if ui.checkbox(&mut incl, self.tr("Incluir pré-releases ao procurar atualizações")).changed() {
+                self.include_prerelease = incl;
+                if let Ok(conn) = db::open(&self.db_path) {
+                    let _ = db::set_setting(&conn, db::SETTING_INCLUDE_PRERELEASE, if incl { "true" } else { "false" });
+                }
+            }
+            hint(ui, &self.tr("Pré-releases são versões de teste: chegam antes, mas podem ter erros."));
             ui.add_space(8.0);
 
             // Botão de sincronização sob demanda
@@ -713,6 +722,90 @@ impl StoreGui {
     }
 
     // ─── Sobre ─────────────────────────────────────────────────────────────
+
+    // ─── Atualização da própria RRS ───────────────────────────────────────
+
+    fn settings_self_update(&mut self, ui: &mut egui::Ui) {
+        let title = self.tr("🔄 Atualização da RRS");
+        card(ui, &title, |ui| {
+            ui.label(format!("{} {}", self.tr("Versão instalada:"), env!("CARGO_PKG_VERSION")));
+            ui.add_space(4.0);
+            let busy = matches!(self.self_update, SelfUpdateState::Checking | SelfUpdateState::Installing);
+            ui.horizontal_wrapped(|ui| {
+                if ui
+                    .add_enabled(!busy, egui::Button::new(tr(self.lang, "🔎 Procurar atualização")))
+                    .clicked()
+                {
+                    self.spawn_self_update_check();
+                }
+                if let SelfUpdateState::Available { tag, .. } = &self.self_update {
+                    ui.label(
+                        RichText::new(format!("{} {tag}", tr(self.lang, "Nova versão disponível:")))
+                            .strong()
+                            .color(Color32::from_rgb(235, 135, 20)),
+                    );
+                }
+            });
+            let mut install: Option<crate::github::Asset> = None;
+            match &self.self_update {
+                SelfUpdateState::Checking => {
+                    ui.label(self.tr("Procurando..."));
+                }
+                SelfUpdateState::UpToDate => {
+                    ui.label(self.tr("Você já está na versão mais nova."));
+                }
+                SelfUpdateState::Available { asset, .. } => {
+                    if ui.button(tr(self.lang, "⬇ Baixar e atualizar")).clicked() {
+                        install = Some((**asset).clone());
+                    }
+                }
+                SelfUpdateState::Installing => {
+                    ui.label(self.tr("Atualizando..."));
+                }
+                SelfUpdateState::Done(msg) => {
+                    ui.colored_label(Color32::from_rgb(90, 200, 120), msg);
+                }
+                SelfUpdateState::Failed(e) => {
+                    ui.colored_label(Color32::from_rgb(235, 90, 90), e);
+                }
+                SelfUpdateState::Idle => {}
+            }
+            if let Some(asset) = install {
+                self.spawn_self_update_install(asset);
+            }
+            hint(ui, &self.tr(
+                "Só atualiza se o SHA-256 do arquivo conferir com o publicado pelo GitHub. Depois, feche e abra a RRS.",
+            ));
+        });
+    }
+
+    fn spawn_self_update_check(&mut self) {
+        self.self_update = SelfUpdateState::Checking;
+        let token = self.api_token();
+        let include_pre = self.include_prerelease;
+        let events = Arc::clone(&self.bg_events);
+        self.rt.spawn(async move {
+            let res = async {
+                let client = crate::github::Github::new(if token.trim().is_empty() { None } else { Some(&token) })?;
+                crate::autoupdate::check(&client, include_pre).await
+            }
+            .await
+            .map_err(|e| format!("{e:#}"));
+            events.lock().unwrap().push(BgEvent::SelfUpdateChecked(res));
+        });
+    }
+
+    fn spawn_self_update_install(&mut self, asset: crate::github::Asset) {
+        self.self_update = SelfUpdateState::Installing;
+        let work = self.base_dir().join("atualizacao-rrs");
+        let events = Arc::clone(&self.bg_events);
+        self.rt.spawn(async move {
+            let res = crate::autoupdate::download_and_replace(&asset, &work)
+                .await
+                .map_err(|e| format!("{e:#}"));
+            events.lock().unwrap().push(BgEvent::SelfUpdateDone(res));
+        });
+    }
 
     fn settings_about(&mut self, ui: &mut egui::Ui) {
         let title = self.tr("ℹ Sobre");

@@ -475,6 +475,8 @@ pub fn set_setting(conn: &Connection, key: &str, value: &str) -> Result<()> {
 }
 
 pub const SETTING_AUTO_SYNC_DAILY: &str = "auto_sync_daily";
+/// Contar pré-releases (versões de teste) ao procurar atualizações.
+pub const SETTING_INCLUDE_PRERELEASE: &str = "incluir_prereleases";
 pub const SETTING_LAST_DAILY_SYNC: &str = "last_daily_sync";
 
 /// Verifica se a sincronização diária com o GitHub deve ser executada (intervalo >= 24h ou nunca executada, e configuração ativa).

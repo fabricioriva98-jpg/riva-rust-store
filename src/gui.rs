@@ -111,6 +111,9 @@ impl Drop for BgQueueGuard<'_> {
 
 enum BgEvent {
     Status(String),
+    /// Resultado da procura de atualização da própria RRS.
+    SelfUpdateChecked(Result<Option<(String, github::Asset)>, String>),
+    SelfUpdateDone(Result<String, String>),
     AppUpdated {
         app: Box<App>,
         message: String,
@@ -233,6 +236,18 @@ const FEATURED_REPOS: &[&str] = &[
 /// Lista de conversas: `Ok((Discussions ligadas?, conversas))` ou a mensagem de erro.
 type CommunityListResult = Result<(bool, Vec<crate::community::DiscussionSummary>), String>;
 
+/// Situação da autoatualização da RRS (Configurações › Atualização da RRS).
+#[derive(Debug, Clone)]
+pub(super) enum SelfUpdateState {
+    Idle,
+    Checking,
+    UpToDate,
+    Available { tag: String, asset: Box<github::Asset> },
+    Installing,
+    Done(String),
+    Failed(String),
+}
+
 pub struct StoreGui {
     db_path: String,
     catalog_path: PathBuf,
@@ -309,6 +324,8 @@ pub struct StoreGui {
     github_token_input: String,
     vt_key_input: String,
     auto_sync_daily: bool,
+    include_prerelease: bool,
+    self_update: SelfUpdateState,
     last_daily_sync: Option<chrono::DateTime<chrono::Utc>>,
 
     // Tradutor C/C++ -> Rust embutido
@@ -399,6 +416,7 @@ impl StoreGui {
         let mut catalog_url = String::new();
         let mut catalog_due = false;
         let mut auto_sync_daily = true;
+        let mut include_prerelease = false;
         let mut last_daily_sync: Option<chrono::DateTime<chrono::Utc>> = None;
         let mut daily_sync_due = false;
         let mut lang = Lang::Pt;
@@ -443,6 +461,7 @@ impl StoreGui {
                 }
             }
             auto_sync_daily = db::get_setting(&conn, db::SETTING_AUTO_SYNC_DAILY).as_deref() != Some("false");
+            include_prerelease = db::get_setting(&conn, db::SETTING_INCLUDE_PRERELEASE).as_deref() == Some("true");
             last_daily_sync = db::get_setting(&conn, db::SETTING_LAST_DAILY_SYNC)
                 .and_then(|t| chrono::DateTime::parse_from_rfc3339(&t).ok())
                 .map(|t| t.with_timezone(&chrono::Utc));
@@ -512,6 +531,8 @@ impl StoreGui {
             github_token_input,
             vt_key_input,
             auto_sync_daily,
+            include_prerelease,
+            self_update: SelfUpdateState::Idle,
             last_daily_sync,
             cpp_input: default_cpp,
             rust_output: initial_tr.rust_code,
@@ -692,6 +713,7 @@ impl StoreGui {
                 self.wishlist = w;
             }
             self.auto_sync_daily = db::get_setting(&conn, db::SETTING_AUTO_SYNC_DAILY).as_deref() != Some("false");
+            self.include_prerelease = db::get_setting(&conn, db::SETTING_INCLUDE_PRERELEASE).as_deref() == Some("true");
             self.last_daily_sync = db::get_setting(&conn, db::SETTING_LAST_DAILY_SYNC)
                 .and_then(|t| chrono::DateTime::parse_from_rfc3339(&t).ok())
                 .map(|t| t.with_timezone(&chrono::Utc));
@@ -857,6 +879,19 @@ impl StoreGui {
                 BgEvent::Status(s) => {
                     self.status_msg = s;
                     self.status_is_error = false;
+                }
+                BgEvent::SelfUpdateChecked(res) => {
+                    self.self_update = match res {
+                        Ok(Some((tag, asset))) => SelfUpdateState::Available { tag, asset: Box::new(asset) },
+                        Ok(None) => SelfUpdateState::UpToDate,
+                        Err(e) => SelfUpdateState::Failed(e),
+                    };
+                }
+                BgEvent::SelfUpdateDone(res) => {
+                    self.self_update = match res {
+                        Ok(msg) => SelfUpdateState::Done(msg),
+                        Err(e) => SelfUpdateState::Failed(e),
+                    };
                 }
                 BgEvent::AppUpdated { mut app, message } => {
                     let name = app.full_name.clone();
@@ -1245,6 +1280,7 @@ impl StoreGui {
 
         self.busy_task = Some("Checando atualizações...".into());
         let gh_token = self.api_token();
+        let include_pre = self.include_prerelease;
         let db_path = self.db_path.clone();
         let catalog_path = self.catalog_path.clone();
         let events = Arc::clone(&self.bg_events);
@@ -1259,7 +1295,7 @@ impl StoreGui {
                         "Checando release de {}...",
                         app.full_name
                     )));
-                    if let Ok(Some(rel)) = gh.latest_release(&app.full_name).await {
+                    if let Ok(Some(rel)) = gh.newest_release(&app.full_name, include_pre).await {
                         let assets: Vec<_> = rel
                             .assets
                             .iter()
@@ -1311,6 +1347,7 @@ impl StoreGui {
 
         let gh_token = self.api_token();
         let has_token = !gh_token.trim().is_empty();
+        let include_pre = self.include_prerelease;
         let db_path = self.db_path.clone();
         let catalog_path = self.catalog_path.clone();
         let events = Arc::clone(&self.bg_events);
@@ -1335,7 +1372,7 @@ impl StoreGui {
                         "Checando release de {}...",
                         app.full_name
                     )));
-                    if let Ok(Some(rel)) = gh.latest_release(&app.full_name).await {
+                    if let Ok(Some(rel)) = gh.newest_release(&app.full_name, include_pre).await {
                         let assets: Vec<_> = rel
                             .assets
                             .iter()

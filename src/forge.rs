@@ -213,6 +213,14 @@ impl Forge {
         }
     }
 
+    /// Release mais nova; com `include_prerelease`, conta também as versões de teste.
+    pub async fn newest_release(&self, full_name: &str, include_prerelease: bool) -> Result<Option<Release>> {
+        if !include_prerelease {
+            return self.latest_release(full_name).await;
+        }
+        Ok(self.releases(full_name, 10).await?.into_iter().find(|x| !x.draft))
+    }
+
     pub async fn release_by_tag(&self, full_name: &str, tag: &str) -> Result<Release> {
         let r = Self::parse(full_name)?;
         match r.kind {

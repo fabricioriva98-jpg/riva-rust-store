@@ -24,6 +24,7 @@ serde_json = "1"
 sha2 = "0.10"
 tokio = { version = "1", features = ["full"] }
 zip = { version = "9.5.1", default-features = false, features = ["deflate", "deflate64"] }
+self-replace = "1.5.1"
 
 # Keyring nativo por plataforma (Windows Credential Manager, Linux Secret Service, macOS Keychain)
 [target.'cfg(target_os = "windows")'.dependencies]
