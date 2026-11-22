@@ -1,5 +1,6 @@
 mod db;
 mod downloader;
+mod ferramentas;
 mod autoupdate;
 mod attestation;
 mod brand;
@@ -78,6 +79,11 @@ enum Cmd {
     },
     /// Importa o arquivo catalog.json para o banco SQLite local
     Import,
+    /// Rust e Git portáteis da RRS: situacao, instalar-rust, atualizar-rust, instalar-git
+    Ferramentas {
+        #[arg(default_value = "situacao")]
+        acao: String,
+    },
     /// Exporta o banco SQLite local para o arquivo catalog.json
     Export,
     /// Busca no catálogo local
@@ -227,6 +233,8 @@ fn hide_console_if_double_clicked() {
 #[tokio::main]
 async fn main() -> Result<()> {
     let cli = Cli::parse();
+    // Rust e Git portáteis da RRS (se instalados) entram no PATH só deste processo.
+    ferramentas::aplicar_no_processo();
 
     if cli.cmd.is_none() {
         #[cfg(target_os = "windows")]
@@ -277,6 +285,27 @@ async fn main() -> Result<()> {
             repo,
         } => {
             sync(&conn, &catalog_path, pages, min_stars, query, repo).await
+        }
+        Cmd::Ferramentas { acao } => {
+            drop(conn);
+            let avisar = |m: String| println!("  {m}");
+            let r = match acao.as_str() {
+                "instalar-rust" => Some(ferramentas::instalar_rust(&avisar).await),
+                "atualizar-rust" => Some(ferramentas::atualizar_rust(&avisar).await),
+                "instalar-git" => Some(ferramentas::instalar_git(&avisar).await),
+                "situacao" => None,
+                outra => anyhow::bail!("ação desconhecida: {outra} (use situacao, instalar-rust, atualizar-rust ou instalar-git)"),
+            };
+            if let Some(r) = r {
+                println!("✔ {}", r?);
+            }
+            let s = ferramentas::situacao();
+            println!("Pasta: {} ({} MB)", s.pasta.display(), s.tamanho_mb);
+            println!("Rust: {}", s.rust.as_deref().unwrap_or("não instalado"));
+            println!("Cargo: {}", s.cargo.as_deref().unwrap_or("-"));
+            println!("clippy: {} | rustfmt: {}", s.clippy, s.rustfmt);
+            println!("Git: {}", s.git.as_deref().unwrap_or("não instalado"));
+            Ok(())
         }
         Cmd::Import => {
             let n = db::import_catalog(&conn, &catalog_path)?;

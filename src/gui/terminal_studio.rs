@@ -176,6 +176,8 @@ impl StoreGui {
                 (0, "💻 Editor & IDE"),
                 (1, "⚡ Console & Terminal"),
                 (2, "📦 Projetos & Ferramentas"),
+                (3, "🖥 Terminal Completo"),
+                (4, "🧰 Ferramentas"),
             ];
             for (idx, label) in tabs {
                 let active = self.terminal_active_tab == idx;
@@ -199,14 +201,11 @@ impl StoreGui {
 
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui
-                    .button(self.tr("💻 Terminal Nativo"))
-                    .on_hover_text(self.tr("Abre o Windows Terminal ou PowerShell nativo na pasta de trabalho"))
+                    .button(self.tr("🖥 Terminal Completo"))
+                    .on_hover_text(self.tr("Abre o terminal completo dentro da RRS, na pasta de trabalho"))
                     .clicked()
                 {
-                    if let Err(e) = terminal_studio::open_native_terminal(&self.terminal_working_dir) {
-                        self.status_msg = e;
-                        self.status_is_error = true;
-                    }
+                    self.terminal_active_tab = 3;
                 }
                 if ui
                     .button(self.tr("📁 Abrir Explorer"))
@@ -636,6 +635,8 @@ impl StoreGui {
                     .color(Color32::from_rgb(140, 150, 170)),
                 );
             }
+            3 => self.render_terminal_completo(ui),
+            4 => self.render_ferramentas(ui),
             _ => {
                 // ─── ABA 2: PROJETOS CARGO & FERRAMENTAS ────────────────────
                 // 1. Gerador de Projetos Cargo
@@ -847,14 +848,11 @@ impl StoreGui {
                                 }
                             }
                             if ui
-                                .button(self.tr("💻 Terminal Nativo"))
-                                .on_hover_text(self.tr("Abre o Windows Terminal ou PowerShell nativo na pasta de trabalho"))
+                                .button(self.tr("🖥 Terminal Completo"))
+                                .on_hover_text(self.tr("Abre o terminal completo dentro da RRS, na pasta de trabalho"))
                                 .clicked()
                             {
-                                if let Err(e) = terminal_studio::open_native_terminal(&self.terminal_working_dir) {
-                                    self.status_msg = e;
-                                    self.status_is_error = true;
-                                }
+                                self.terminal_active_tab = 3;
                             }
                         });
                     });

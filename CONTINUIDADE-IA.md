@@ -94,7 +94,15 @@ Linha de comando útil: `search`, `show dono/repo`, `verify dono/repo`, `downloa
 - Funcionalidade nova = teste novo. Rode `cargo test` e `cargo clippy --all-targets` antes de declarar pronto.
 - Interface: confira na tela com o banco separado (seção 3) e descreva o que viu.
 
-## 6. Estado em 25/10/2026
+## 6. Estado em 22/11/2026
+
+**Rodada do Claude em 21-22/11/2026: terminal completo e ferramentas portáteis.** O Fabricio pediu que a RRS tivesse terminal próprio, com as ferramentas já dentro, sem abrir o terminal do Windows.
+- `src/ferramentas.rs`: Rust (rustup + stable **GNU**, perfil minimal, clippy e rustfmt; não precisa de Visual Studio) e Git (MinGit) em `%LOCALAPPDATA%\RRS-Ferramentas` (`RRS_FERRAMENTAS` troca o local). Download só roda/extrai com SHA-256 conferido (`rustup-init.exe.sha256` oficial; `digest` do GitHub para o MinGit). Ao abrir, `main` chama `ferramentas::aplicar_no_processo()`: PATH, `RUSTUP_HOME` e `CARGO_HOME` só do processo da RRS (o do Windows não muda) e tira `RUSTUP_TOOLCHAIN` (senão um `cargo run` com `...-msvc` fazia o rustup baixar outra toolchain inteira; teste `rust_portatil_ignora_toolchain_fixada_por_quem_abriu`).
+- Rust Studio ganhou as abas **🖥 Terminal Completo** (PowerShell num pseudoterminal com `egui_term` 0.1, MIT) e **🧰 Ferramentas** (instalar, atualizar, remover com confirmação) em `src/gui/terminal_pty.rs`. Os dois botões "💻 Terminal Nativo" viraram "🖥 Terminal Completo"; o nativo só aparece se o terminal embutido falhar.
+- Regras: só o que o usuário digita chega ao terminal; a RRS só passa o comando fixo de abertura (`script_inicio_powershell`, texto fixo e caminhos da RRS). O `TerminalBackend` só é descartado depois do `PtyEvent::Exit` (antes disso a thread do egui_term fica girando) e o canal de eventos vive o app inteiro (o egui_term entra em pânico se o receptor sumir).
+- Linha de comando: `gitstore ferramentas [situacao|instalar-rust|atualizar-rust|instalar-git]`.
+- Teste real `terminal_completo_abre_responde_e_avisa_saida` (abre o PowerShell, confere `git`/`cargo` portáteis e o `exit`). Instalação real feita neste PC em 22/11: rustc/cargo 1.100.0 e git 2.56.1, ~1 GB. Limite: crate que compila C no `build.rs` precisa de gcc, que não vem no perfil minimal.
+- 139 testes; clippy sem aviso. A aba nova não foi conferida visualmente (só a janela abrindo).
 
 **Rodada do Claude em 12/11/2026** (pesquisa em `F:\NAS\Cods\Rust\PESQUISA-MELHORIAS-RAS-RRS-12.11.26.md`; commits `4cbdcea`, `4903108`, `f1bda0b`, `da7de46`). Regras novas que os testes cobram:
 - Todo cliente HTTP tem `connect_timeout` e `timeout` (ou `read_timeout` no download).

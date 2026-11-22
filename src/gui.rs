@@ -19,6 +19,7 @@ mod settings;
 mod social;
 mod rust_lib;
 mod terminal_studio;
+mod terminal_pty;
 
 /// Etapas do login com o GitHub (código no navegador ou token pessoal).
 #[derive(Debug, Clone, PartialEq)]
@@ -167,6 +168,11 @@ enum BgEvent {
         env: crate::terminal_studio::RustEnvInfo,
         ides: Vec<crate::ide::IdeInfo>,
     },
+    /// Andamento da instalação de uma ferramenta portátil (Rust/Git).
+    FerramentasProgresso(String),
+    /// Fim da instalação/atualização: versão instalada ou erro.
+    FerramentasFim(Result<String, String>),
+    FerramentasSituacao(crate::ferramentas::Situacao),
     Error(String),
 }
 
@@ -369,6 +375,19 @@ pub struct StoreGui {
     terminal_cmd_history_idx: Option<usize>,
     terminal_is_running: bool,
     terminal_active_tab: usize,
+    /// Terminal completo (PowerShell num pseudoterminal) da aba "Terminal Completo".
+    terminal_pty: Option<egui_term::TerminalBackend>,
+    terminal_pty_id: u64,
+    /// Canal único da vida toda do app: o egui_term entra em pânico se o receptor sumir antes dele.
+    terminal_pty_tx: std::sync::mpsc::Sender<(u64, egui_term::PtyEvent)>,
+    terminal_pty_rx: std::sync::mpsc::Receiver<(u64, egui_term::PtyEvent)>,
+    terminal_pty_encerrado: bool,
+    terminal_pty_erro: Option<String>,
+    ferramentas_info: Option<crate::ferramentas::Situacao>,
+    ferramentas_ocupado: bool,
+    ferramentas_conferindo: bool,
+    ferramentas_msg: String,
+    ferramentas_remover: Option<crate::ferramentas::Ferramenta>,
     terminal_repl_input: String,
     cargo_add_input: String,
     rust_ide_code: String,
@@ -473,6 +492,7 @@ impl StoreGui {
         let default_cpp = translator::EXAMPLES[0].cpp_code.to_string();
         let initial_tr = translator::translate_c_cpp_to_rust(&default_cpp, TranslateMode::SafeRust);
 
+        let (pty_tx, pty_rx) = std::sync::mpsc::channel();
         let mut gui = Self {
             db_path,
             catalog_path,
@@ -562,6 +582,17 @@ impl StoreGui {
             terminal_cmd_history_idx: None,
             terminal_is_running: false,
             terminal_active_tab: 0,
+            terminal_pty: None,
+            terminal_pty_id: 0,
+            terminal_pty_tx: pty_tx,
+            terminal_pty_rx: pty_rx,
+            terminal_pty_encerrado: false,
+            terminal_pty_erro: None,
+            ferramentas_info: None,
+            ferramentas_ocupado: false,
+            ferramentas_conferindo: false,
+            ferramentas_msg: String::new(),
+            ferramentas_remover: None,
             terminal_repl_input: String::new(),
             cargo_add_input: String::new(),
             rust_ide_code: "fn main() {\n    println!(\"🦀 Bem-vindo ao Terminal & IDE Dedicada do Rust!\");\n    let app = \"RRS - Riva Rust Store\";\n    println!(\"Ambiente pronto para programar, compilar e testar em: {}\", app);\n}\n".to_string(),
@@ -1041,6 +1072,23 @@ impl StoreGui {
                     self.rust_env_info = Some(env);
                     self.detected_ides = ides;
                     self.dev_env_detecting = false;
+                }
+                BgEvent::FerramentasProgresso(msg) => self.ferramentas_msg = msg,
+                BgEvent::FerramentasFim(res) => {
+                    self.ferramentas_ocupado = false;
+                    let (msg, erro) = match res {
+                        Ok(v) => (format!("✔ {v}"), false),
+                        Err(e) => (format!("❌ {e}"), true),
+                    };
+                    self.ferramentas_msg = msg.clone();
+                    self.status_msg = msg;
+                    self.status_is_error = erro;
+                    self.spawn_ferramentas_situacao();
+                    self.spawn_dev_env_detection();
+                }
+                BgEvent::FerramentasSituacao(s) => {
+                    self.ferramentas_info = Some(s);
+                    self.ferramentas_conferindo = false;
                 }
                 BgEvent::TerminalCommandFinished(out) => {
                     self.terminal_is_running = false;
@@ -4108,6 +4156,7 @@ mod tests {
             ("gui/rust_lib.rs", include_str!("gui/rust_lib.rs")),
             ("gui/settings.rs", include_str!("gui/settings.rs")),
             ("gui/social.rs", include_str!("gui/social.rs")),
+            ("gui/terminal_pty.rs", include_str!("gui/terminal_pty.rs")),
         ];
         let call = ["spawn_terminal", "_cmd("].concat();
         let run = ["run_terminal", "_command("].concat();
@@ -4302,6 +4351,8 @@ mod tests {
             include_str!("downloader.rs"),
             include_str!("translator.rs"),
             include_str!("gui/learn.rs"),
+            include_str!("gui/terminal_pty.rs"),
+            include_str!("gui/terminal_studio.rs"),
         ] {
             used.extend(string_literal_chars(src));
         }

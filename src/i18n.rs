@@ -765,6 +765,35 @@ pub static TABLE: &[(&str, &str)] = &[
     ("Expande a área do editor de código ocupando toda a tela.", "Expands the code editor area to occupy the full screen."),
     ("▼ Ocultar", "▼ Hide"),
     ("Oculta este painel de saída e maximiza o editor.", "Hides this output panel and maximizes the editor."),
+    // Terminal completo e ferramentas portáteis
+    ("🖥 Terminal completo (PowerShell) dentro da RRS", "🖥 Full terminal (PowerShell) inside RRS"),
+    ("🧰 Ferramentas", "🧰 Tools"),
+    ("Clique no terminal e digite. O Rust e o Git portáteis da RRS já estão no PATH desta janela. Para fechar, digite exit.", "Click the terminal and type. RRS portable Rust and Git are already on this window's PATH. To close it, type exit."),
+    ("Não foi possível abrir o terminal:", "Could not open the terminal:"),
+    ("🔁 Tentar de novo", "🔁 Try again"),
+    ("O terminal foi encerrado.", "The terminal was closed."),
+    ("🔁 Abrir um terminal novo", "🔁 Open a new terminal"),
+    ("⏳ Começando...", "⏳ Starting..."),
+    ("⏳ Removendo...", "⏳ Removing..."),
+    ("Rust portátil removido", "Portable Rust removed"),
+    ("Git portátil removido", "Portable Git removed"),
+    ("🧰 Ferramentas portáteis da RRS", "🧰 RRS portable tools"),
+    ("Baixadas uma vez para a pasta abaixo, conferidas por SHA-256 e sem mexer no PATH do Windows. O terminal completo, os atalhos do console e o avaliador da RRS passam a usar estas versões.", "Downloaded once to the folder below, checked by SHA-256, without touching the Windows PATH. The full terminal, the console shortcuts and the RRS evaluator use these versions."),
+    ("⏳ Conferindo as ferramentas...", "⏳ Checking the tools..."),
+    ("Pasta:", "Folder:"),
+    ("Remover da pasta da RRS (dá para baixar de novo depois):", "Remove from the RRS folder (you can download it again later):"),
+    ("Confirmar remoção", "Confirm removal"),
+    ("Depois de instalar, feche o terminal completo (exit) e abra um novo para ele enxergar as ferramentas.", "After installing, close the full terminal (exit) and open a new one so it sees the tools."),
+    ("🖥 Terminal Completo", "🖥 Full Terminal"),
+    ("Abre o terminal completo dentro da RRS, na pasta de trabalho", "Opens the full terminal inside RRS, in the working folder"),
+    ("não instalado", "not installed"),
+    ("cargo, rustc, rustup, clippy e rustfmt (cerca de 1 GB). Não precisa de Visual Studio. Crates que compilam código C no build.rs precisam de gcc, que não vem junto.", "cargo, rustc, rustup, clippy and rustfmt (about 1 GB). No Visual Studio needed. Crates that compile C code in build.rs need gcc, which is not included."),
+    ("⬇ Instalar Rust", "⬇ Install Rust"),
+    ("🔄 Atualizar Rust", "🔄 Update Rust"),
+    ("🗑 Remover", "🗑 Remove"),
+    ("Versão mínima oficial do Git for Windows (cerca de 90 MB), baixada da última release no GitHub.", "Official minimal Git for Windows (about 90 MB), downloaded from the latest GitHub release."),
+    ("⬇ Instalar Git", "⬇ Install Git"),
+    ("🔄 Atualizar Git", "🔄 Update Git"),
 ];
 
 #[cfg(test)]
@@ -775,7 +804,7 @@ mod tests {
     /// inclusive quando o texto começa na linha seguinte.
     fn tr_calls(src: &str) -> Vec<String> {
         let mut out = Vec::new();
-        for prefix in ["tr(self.lang,", "tr(lang,", "self.tr("] {
+        for prefix in ["tr(self.lang,", "tr(lang,", "self.tr(", "gui.tr("] {
             out.extend(literals_after(src, prefix));
         }
         out
@@ -825,6 +854,7 @@ mod tests {
             include_str!("gui/learn.rs"),
             include_str!("gui/rust_lib.rs"),
             include_str!("gui/terminal_studio.rs"),
+            include_str!("gui/terminal_pty.rs"),
             include_str!("theme.rs"),
             include_str!("performance.rs"),
         ]
