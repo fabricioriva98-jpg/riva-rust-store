@@ -474,7 +474,7 @@ fn expand_zip_powershell(archive_path: &Path, dest: &Path) -> Result<bool> {
         let p_str = archive_path.to_string_lossy().replace('\'', "''");
         let d_str = dest.to_string_lossy().replace('\'', "''");
         let script = format!("Expand-Archive -LiteralPath '{p_str}' -DestinationPath '{d_str}' -Force");
-        let status = std::process::Command::new("powershell")
+        let status = crate::subprocess::oculto("powershell")
             .args(["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", &script])
             .status()?;
         Ok(status.success())
@@ -661,7 +661,7 @@ pub fn scan_with_windows_defender(path: &str) -> Result<DefenderScanResult> {
     {
         let p_str = p.to_string_lossy();
         let defender_path = "C:\\Program Files\\Windows Defender\\MpCmdRun.exe";
-        let output = std::process::Command::new(defender_path)
+        let output = crate::subprocess::oculto(defender_path)
             .args(["-Scan", "-ScanType", "3", "-File", &p_str, "-DisableRemediation"])
             .output();
 
@@ -701,7 +701,7 @@ pub fn check_authenticode_signature(path: &str) -> Result<AuthenticodeResult> {
              \"$($s.Status)|$sub\""
         );
 
-        let output = std::process::Command::new("powershell")
+        let output = crate::subprocess::oculto("powershell")
             .args(["-NoProfile", "-NonInteractive", "-Command", &script])
             .output()?;
 
@@ -1230,7 +1230,7 @@ mod tests {
             src.join("*").display(),
             zip.display()
         );
-        let ok = std::process::Command::new("powershell")
+        let ok = crate::subprocess::oculto("powershell")
             .args(["-NoProfile", "-NonInteractive", "-Command", &script])
             .status()
             .unwrap()

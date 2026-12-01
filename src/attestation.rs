@@ -16,7 +16,7 @@ pub enum GhVerify {
 }
 
 pub fn gh_installed() -> bool {
-    std::process::Command::new("gh")
+    crate::subprocess::oculto("gh")
         .arg("--version")
         .output()
         .map(|o| o.status.success())
@@ -69,7 +69,7 @@ pub fn verify_with_gh(file: &Path, full_name: &str) -> Result<GhVerify> {
             "GitHub CLI não instalado (winget install GitHub.cli e depois `gh auth login`)".into(),
         ));
     }
-    let out = std::process::Command::new("gh")
+    let out = crate::subprocess::oculto("gh")
         .args(&args)
         .output()
         .context("não foi possível executar o gh")?;

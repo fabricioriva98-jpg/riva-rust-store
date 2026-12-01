@@ -26,7 +26,7 @@ pub fn search(query: &str) -> Result<Vec<WingetPackage>> {
     if query.is_empty() {
         bail!("digite algo para buscar no winget");
     }
-    let out = std::process::Command::new("winget")
+    let out = crate::subprocess::oculto("winget")
         .args([
             "search",
             query,
@@ -91,7 +91,7 @@ pub fn install(id: &str) -> Result<()> {
     if !is_valid_id(id) {
         bail!("ID do winget inválido: {id}");
     }
-    std::process::Command::new("winget")
+    crate::subprocess::oculto("winget")
         .args([
             "install",
             "--id",

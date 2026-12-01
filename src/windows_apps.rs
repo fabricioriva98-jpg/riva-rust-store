@@ -30,7 +30,7 @@ pub fn list_installed_programs() -> Vec<InstalledProgram> {
     let mut all = Vec::new();
     #[cfg(target_os = "windows")]
     for key in UNINSTALL_KEYS {
-        if let Ok(out) = std::process::Command::new("reg").args(["query", key, "/s"]).output() {
+        if let Ok(out) = crate::subprocess::oculto("reg").args(["query", key, "/s"]).output() {
             all.extend(parse_reg_query(&String::from_utf8_lossy(&out.stdout)));
         }
     }

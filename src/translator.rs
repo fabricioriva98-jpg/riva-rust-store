@@ -406,7 +406,7 @@ pub fn verify_rust_syntax(rust_code: &str) -> Result<String, String> {
 
     std::fs::write(&src_path, rust_code).map_err(|e| format!("Falha ao criar arquivo temporário: {e}"))?;
 
-    let output = std::process::Command::new("rustc")
+    let output = crate::subprocess::oculto("rustc")
         .arg("--edition=2021")
         .arg("--crate-type=lib")
         .arg("--emit=metadata")

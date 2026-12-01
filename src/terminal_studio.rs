@@ -79,7 +79,7 @@ pub fn run_terminal_command(working_dir: &Path, raw_cmd: &str, cancel: &AtomicBo
         // Sem PowerShell nem cmd: comandos próprios e programas pelo terminal da RRS.
         return crate::shell_rrs::rodar_ate_o_fim(working_dir, trimmed, cancel);
     }
-    let mut cmd = Command::new(prog);
+    let mut cmd = crate::subprocess::oculto(prog);
     cmd.args(&parts[1..]);
     cmd.current_dir(working_dir);
     finish(trimmed.to_string(), subprocess::run_limited(cmd, subprocess::TERMINAL, Some(cancel)), subprocess::TERMINAL)
@@ -136,10 +136,14 @@ pub struct RustEnvInfo {
     pub rustfmt_installed: bool,
     pub rust_analyzer_installed: bool,
     pub active_toolchain: Option<String>,
+    /// O `rustc` em uso é o portátil da RRS (aba Ferramentas), não o instalado no Windows.
+    pub portatil: bool,
 }
 
-/// Detecta as versões e ferramentas da toolchain Rust instaladas no sistema.
+/// Detecta as versões e ferramentas da toolchain Rust em uso (sem abrir janela).
 pub fn detect_rust_env() -> RustEnvInfo {
+    let portatil = crate::shell_rrs::encontrar_programa("rustc", &std::env::temp_dir())
+        .is_ok_and(|p| p.starts_with(crate::ferramentas::raiz()));
     let rustc_version = run_silent("rustc", &["--version"]);
     let cargo_version = run_silent("cargo", &["--version"]);
     let rustup_version = run_silent("rustup", &["--version"]).and_then(|v| {
@@ -162,11 +166,12 @@ pub fn detect_rust_env() -> RustEnvInfo {
         rustfmt_installed,
         rust_analyzer_installed,
         active_toolchain,
+        portatil,
     }
 }
 
 fn run_silent(cmd: &str, args: &[&str]) -> Option<String> {
-    let mut c = Command::new(cmd);
+    let mut c = crate::subprocess::oculto(cmd);
     c.args(args);
     subprocess::run_limited(c, subprocess::QUICK, None)
         .ok()
@@ -179,7 +184,7 @@ fn run_silent(cmd: &str, args: &[&str]) -> Option<String> {
 pub fn create_cargo_project(parent_dir: &Path, name: &str, is_bin: bool) -> Result<String, String> {
     std::fs::create_dir_all(parent_dir).map_err(|e| format!("Pasta de trabalho indisponível: {e}"))?;
     let flag = if is_bin { "--bin" } else { "--lib" };
-    let mut c = Command::new("cargo");
+    let mut c = crate::subprocess::oculto("cargo");
     c.arg("new").arg(name).arg(flag).current_dir(parent_dir);
     let output = subprocess::run_limited(c, subprocess::QUICK, None)
         .map_err(|e| format!("Falha ao invocar 'cargo new': {}", e))?;
@@ -193,46 +198,6 @@ pub fn create_cargo_project(parent_dir: &Path, name: &str, is_bin: bool) -> Resu
         })
     } else {
         Err(output.notice(subprocess::QUICK).unwrap_or_else(|| output.stderr.trim().to_string()))
-    }
-}
-
-/// Abre o terminal nativo na pasta indicada.
-pub fn open_native_terminal(working_dir: &Path) -> Result<(), String> {
-    let dir = if working_dir.is_dir() { working_dir } else { Path::new(".") };
-    #[cfg(target_os = "windows")]
-    {
-        let wt = Command::new("wt")
-            .arg("-d")
-            .arg(dir)
-            .spawn();
-        if wt.is_ok() {
-            return Ok(());
-        }
-        Command::new("powershell")
-            .current_dir(dir)
-            .arg("-NoExit")
-            .spawn()
-            .map_err(|e| format!("Não foi possível abrir o terminal: {e}"))?;
-        Ok(())
-    }
-    #[cfg(target_os = "macos")]
-    {
-        Command::new("open")
-            .arg("-a")
-            .arg("Terminal")
-            .arg(dir)
-            .spawn()
-            .map_err(|e| format!("Não foi possível abrir o terminal: {e}"))?;
-        Ok(())
-    }
-    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
-    {
-        for term in &["x-terminal-emulator", "gnome-terminal", "konsole", "xfce4-terminal", "alacritty", "kitty", "xterm"] {
-            if Command::new(term).current_dir(dir).spawn().is_ok() {
-                return Ok(());
-            }
-        }
-        Err("Nenhum emulador de terminal suportado foi encontrado.".into())
     }
 }
 
@@ -299,14 +264,14 @@ pub fn eval_rust_expression(expr: &str, cancel: &AtomicBool) -> TerminalOutput {
         );
     }
 
-    let mut compile = Command::new("rustc");
+    let mut compile = crate::subprocess::oculto("rustc");
     compile.arg("--edition=2021").arg("-O").arg(&src_path).arg("-o").arg(&exe_path);
     let compile_res = subprocess::run_limited(compile, subprocess::COMPILE, Some(cancel));
     let _ = std::fs::remove_file(&src_path);
 
     let out = match compile_res {
         Ok(out) if out.success() => {
-            let run = subprocess::run_limited(Command::new(&exe_path), subprocess::RUN, Some(cancel));
+            let run = subprocess::run_limited(crate::subprocess::oculto(&exe_path), subprocess::RUN, Some(cancel));
             let mut t = finish(command, run, subprocess::RUN);
             t.elapsed_ms = start.elapsed().as_millis() as u64;
             t
@@ -348,7 +313,7 @@ pub fn format_rust_code(code: &str) -> Result<String, String> {
         return Err(format!("Erro ao criar arquivo temporário para formatação: {e}"));
     }
 
-    let mut cmd = Command::new("rustfmt");
+    let mut cmd = crate::subprocess::oculto("rustfmt");
     cmd.arg("--edition=2021").arg(&src_path);
     let res = subprocess::run_limited(cmd, subprocess::QUICK, None);
 

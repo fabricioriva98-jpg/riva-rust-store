@@ -124,8 +124,13 @@ impl StoreGui {
                 .inner_margin(egui::Margin::symmetric(12, 9))
                 .show(ui, |ui| {
                     ui.horizontal_wrapped(|ui| {
-                        ui.label(RichText::new(self.tr("🦀 Toolchain Rust do Sistema:")).strong().color(Color32::WHITE));
+                        ui.label(RichText::new(self.tr("🦀 Toolchain Rust em uso:")).strong().color(Color32::WHITE));
                         ui.add_space(6.0);
+                        if env_info.portatil {
+                            draw_pill(ui, &self.tr("portátil da RRS"), Color32::from_rgb(200, 95, 30));
+                        } else if env_info.rustc_version.is_some() {
+                            draw_pill(ui, &self.tr("instalado no Windows"), Color32::from_rgb(70, 70, 100));
+                        }
 
                         if let Some(ref v) = env_info.rustc_version {
                             draw_pill(ui, v, Color32::from_rgb(30, 110, 60));

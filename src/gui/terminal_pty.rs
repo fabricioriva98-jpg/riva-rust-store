@@ -1,10 +1,9 @@
-//! Aba "Terminal da RRS": interpretador próprio (`shell_rrs`, sem PowerShell nem cmd). O
-//! PowerShell num pseudoterminal (`egui_term`, MIT) fica só como opção, aberto se o usuário pedir.
+//! Aba "Terminal da RRS": interpretador próprio (`shell_rrs`). Não abre PowerShell, cmd nem o
+//! terminal do Windows, e nenhum processo dele mostra janela de console.
 //! Aba "Ferramentas": Rust e Git portáteis da RRS.
 //!
 //! Regra de segurança: nenhum texto de catálogo, GitHub, IA ou rede é escrito no terminal.
-//! Só o que o usuário digita e os atalhos fixos desta tela chegam ao interpretador; no PowerShell
-//! a RRS só passa o comando fixo de abertura (`ferramentas::script_inicio_powershell`).
+//! Só o que o usuário digita e os atalhos fixos desta tela chegam ao interpretador.
 
 use super::{draw_pill, BgEvent, StoreGui};
 use crate::ferramentas::{self, Ferramenta};
@@ -20,44 +19,9 @@ enum Acao {
     InstalarGit,
 }
 
-/// PowerShell com o comando fixo de abertura (ferramentas portáteis no ambiente da sessão).
-fn config_terminal(pasta: &std::path::Path) -> egui_term::BackendSettings {
-    egui_term::BackendSettings {
-        shell: "powershell.exe".to_string(),
-        args: vec![
-            "-NoLogo".to_string(),
-            "-NoExit".to_string(),
-            "-Command".to_string(),
-            ferramentas::script_inicio_powershell(&ferramentas::raiz()),
-        ],
-        working_directory: Some(pasta.to_path_buf()).filter(|p| p.is_dir()),
-    }
-}
-
 impl StoreGui {
-    fn abrir_terminal_pty(&mut self, ctx: &egui::Context) {
-        self.terminal_pty_id += 1;
-        match egui_term::TerminalBackend::new(
-            self.terminal_pty_id,
-            ctx.clone(),
-            self.terminal_pty_tx.clone(),
-            config_terminal(&self.terminal_working_dir),
-        ) {
-            Ok(b) => self.terminal_pty = Some(b),
-            Err(e) => self.terminal_pty_erro = Some(e.to_string()),
-        }
-    }
-
-    /// Aba 3: terminal da RRS (interpretador próprio) ou, se o usuário escolher, o PowerShell.
+    /// Aba 3: terminal próprio da RRS.
     pub(super) fn render_terminal_completo(&mut self, ui: &mut egui::Ui) {
-        if self.terminal_modo_powershell {
-            self.render_powershell(ui);
-        } else {
-            self.render_terminal_rrs(ui);
-        }
-    }
-
-    fn render_terminal_rrs(&mut self, ui: &mut egui::Ui) {
         let mut sh = self.shell_rrs.take().unwrap_or_else(|| Shell::new(self.terminal_working_dir.clone()));
         sh.atualizar();
         if sh.rodando() {
@@ -85,13 +49,6 @@ impl StoreGui {
             }
             if ui.button(self.tr("🧰 Ferramentas")).clicked() {
                 self.terminal_active_tab = 4;
-            }
-            if ui
-                .small_button(self.tr("PowerShell do Windows (opcional)"))
-                .on_hover_text(self.tr("Abre o PowerShell do computador aqui dentro, para quem precisar dele"))
-                .clicked()
-            {
-                self.terminal_modo_powershell = true;
             }
         });
         ui.label(
@@ -232,78 +189,6 @@ impl StoreGui {
             self.terminal_dir_input = sh.cwd.to_string_lossy().to_string();
         }
         self.shell_rrs = Some(sh);
-    }
-
-    /// PowerShell do computador num pseudoterminal (opcional, só se o usuário pedir).
-    fn render_powershell(&mut self, ui: &mut egui::Ui) {
-        while let Ok((id, ev)) = self.terminal_pty_rx.try_recv() {
-            if id == self.terminal_pty_id && matches!(ev, egui_term::PtyEvent::Exit) {
-                self.terminal_pty_encerrado = true;
-            }
-        }
-
-        let p = self.palette();
-        ui.horizontal_wrapped(|ui| {
-            if ui.button(self.tr("⬅ Voltar ao terminal da RRS")).clicked() {
-                self.terminal_modo_powershell = false;
-            }
-            ui.label(RichText::new(self.tr("PowerShell do Windows (opcional)")).strong().color(Color32::WHITE));
-            draw_pill(ui, &format!("📁 {}", self.terminal_working_dir.display()), Color32::from_rgb(45, 55, 80));
-        });
-        ui.label(
-            RichText::new(self.tr(
-                "Clique no terminal e digite. O Rust e o Git portáteis da RRS já estão no PATH desta janela. Para fechar, digite exit.",
-            ))
-            .size(12.0)
-            .color(p.text_secondary),
-        );
-        ui.add_space(6.0);
-
-        if let Some(e) = self.terminal_pty_erro.clone() {
-            ui.colored_label(Color32::from_rgb(230, 90, 90), format!("❌ {} {e}", self.tr("Não foi possível abrir o terminal:")));
-            ui.horizontal(|ui| {
-                if ui.button(self.tr("🔁 Tentar de novo")).clicked() {
-                    self.terminal_pty_erro = None;
-                }
-                if ui
-                    .button(self.tr("💻 Terminal Nativo"))
-                    .on_hover_text(self.tr("Abre o Windows Terminal ou PowerShell nativo na pasta de trabalho"))
-                    .clicked()
-                {
-                    if let Err(e) = terminal_studio::open_native_terminal(&self.terminal_working_dir) {
-                        self.status_msg = e;
-                        self.status_is_error = true;
-                    }
-                }
-            });
-            return;
-        }
-
-        if self.terminal_pty_encerrado {
-            ui.label(RichText::new(self.tr("O terminal foi encerrado.")).color(p.text_secondary));
-            if !ui.button(self.tr("🔁 Abrir um terminal novo")).clicked() {
-                return;
-            }
-            // Só descarta depois do aviso de saída: antes disso a thread do egui_term ainda escuta.
-            self.terminal_pty = None;
-            self.terminal_pty_encerrado = false;
-        }
-
-        if self.terminal_pty.is_none() {
-            self.abrir_terminal_pty(ui.ctx());
-        }
-        if let Some(backend) = self.terminal_pty.as_mut() {
-            egui::Frame::NONE
-                .fill(Color32::from_rgb(12, 14, 20))
-                .stroke(Stroke::new(1.0_f32, Color32::from_rgb(36, 48, 70)))
-                .corner_radius(CornerRadius::same(6))
-                .inner_margin(egui::Margin::same(6))
-                .show(ui, |ui| {
-                    let size = ui.available_size().max(egui::vec2(200.0, 160.0));
-                    let view = egui_term::TerminalView::new(ui, backend).set_focus(true).set_size(size);
-                    ui.add(view);
-                });
-        }
     }
 
     pub(super) fn spawn_ferramentas_situacao(&mut self) {
@@ -530,58 +415,5 @@ impl StoreGui {
                 conteudo(self, ui);
             });
         ui.add_space(6.0);
-    }
-}
-
-#[cfg(all(test, windows))]
-mod tests {
-    use super::config_terminal;
-    use std::time::{Duration, Instant};
-
-    fn texto(b: &mut egui_term::TerminalBackend) -> String {
-        let grid = &b.sync().grid;
-        grid.display_iter().map(|c| c.c).collect()
-    }
-
-    fn espera(b: &mut egui_term::TerminalBackend, alvo: &str, seg: u64) -> bool {
-        let fim = Instant::now() + Duration::from_secs(seg);
-        while Instant::now() < fim {
-            if texto(b).contains(alvo) {
-                return true;
-            }
-            std::thread::sleep(Duration::from_millis(100));
-        }
-        false
-    }
-
-    /// Abre o PowerShell real no pseudoterminal: aparece a abertura da RRS, as ferramentas
-    /// portáteis respondem (se instaladas) e o `exit` gera o aviso de saída que libera o reinício.
-    #[test]
-    fn terminal_completo_abre_responde_e_avisa_saida() {
-        let (tx, rx) = std::sync::mpsc::channel();
-        let ctx = eframe::egui::Context::default();
-        let mut b = egui_term::TerminalBackend::new(7, ctx, tx, config_terminal(&std::env::temp_dir())).unwrap();
-        assert!(espera(&mut b, "Terminal da RRS", 30), "sem abertura: {}", texto(&mut b));
-        // Teste: só aqui o código escreve no terminal (simula o usuário digitando).
-        let r = crate::ferramentas::raiz();
-        if crate::ferramentas::git_instalado(&r) {
-            b.process_command(egui_term::BackendCommand::Write(b"git --version\r".to_vec()));
-            assert!(espera(&mut b, "git version", 20), "git portátil não respondeu");
-        }
-        if crate::ferramentas::rust_instalado(&r) {
-            b.process_command(egui_term::BackendCommand::Write(b"cargo --version\r".to_vec()));
-            assert!(espera(&mut b, "cargo 1.", 30), "cargo portátil não respondeu");
-        }
-        b.process_command(egui_term::BackendCommand::Write(b"exit\r".to_vec()));
-        let fim = Instant::now() + Duration::from_secs(20);
-        let mut saiu = false;
-        while Instant::now() < fim && !saiu {
-            while let Ok((id, ev)) = rx.try_recv() {
-                saiu |= id == 7 && matches!(ev, egui_term::PtyEvent::Exit);
-            }
-            std::thread::sleep(Duration::from_millis(100));
-        }
-        assert!(saiu, "o exit não gerou o aviso de saída");
-        drop(b);
     }
 }

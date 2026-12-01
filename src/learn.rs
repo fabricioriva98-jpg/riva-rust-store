@@ -1375,7 +1375,7 @@ pub fn compile_and_run(code: &str, cancel: &std::sync::atomic::AtomicBool) -> Ru
     }
 
     // Compilação com rustc
-    let mut compile = std::process::Command::new("rustc");
+    let mut compile = crate::subprocess::oculto("rustc");
     compile.arg("--edition=2021").arg("-O").arg(&src_path).arg("-o").arg(&exe_path);
     let compile_output = subprocess::run_limited(compile, subprocess::COMPILE, Some(cancel));
     let _ = std::fs::remove_file(&src_path);
@@ -1409,7 +1409,7 @@ pub fn compile_and_run(code: &str, cancel: &std::sync::atomic::AtomicBool) -> Ru
     }
 
     // Execução do executável compilado
-    let run_res = subprocess::run_limited(std::process::Command::new(&exe_path), subprocess::RUN, Some(cancel));
+    let run_res = subprocess::run_limited(crate::subprocess::oculto(&exe_path), subprocess::RUN, Some(cancel));
     let _ = std::fs::remove_file(&exe_path);
     let _ = std::fs::remove_file(exe_path.with_extension("pdb"));
 

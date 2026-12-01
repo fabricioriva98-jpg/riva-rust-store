@@ -375,20 +375,10 @@ pub struct StoreGui {
     terminal_cmd_history_idx: Option<usize>,
     terminal_is_running: bool,
     terminal_active_tab: usize,
-    /// Terminal completo (PowerShell num pseudoterminal) da aba "Terminal Completo".
-    terminal_pty: Option<egui_term::TerminalBackend>,
-    terminal_pty_id: u64,
-    /// Canal único da vida toda do app: o egui_term entra em pânico se o receptor sumir antes dele.
-    terminal_pty_tx: std::sync::mpsc::Sender<(u64, egui_term::PtyEvent)>,
-    terminal_pty_rx: std::sync::mpsc::Receiver<(u64, egui_term::PtyEvent)>,
-    terminal_pty_encerrado: bool,
-    terminal_pty_erro: Option<String>,
     /// Terminal próprio da RRS (interpretador em Rust, sem PowerShell); criado ao abrir a aba.
     shell_rrs: Option<crate::shell_rrs::Shell>,
     shell_entrada: String,
     shell_hist_idx: Option<usize>,
-    /// Aba Terminal mostrando o PowerShell opcional em vez do terminal da RRS.
-    terminal_modo_powershell: bool,
     ferramentas_info: Option<crate::ferramentas::Situacao>,
     ferramentas_ocupado: bool,
     ferramentas_conferindo: bool,
@@ -499,7 +489,6 @@ impl StoreGui {
         let default_cpp = translator::EXAMPLES[0].cpp_code.to_string();
         let initial_tr = translator::translate_c_cpp_to_rust(&default_cpp, TranslateMode::SafeRust);
 
-        let (pty_tx, pty_rx) = std::sync::mpsc::channel();
         let mut gui = Self {
             db_path,
             catalog_path,
@@ -589,16 +578,9 @@ impl StoreGui {
             terminal_cmd_history_idx: None,
             terminal_is_running: false,
             terminal_active_tab: 0,
-            terminal_pty: None,
-            terminal_pty_id: 0,
-            terminal_pty_tx: pty_tx,
-            terminal_pty_rx: pty_rx,
-            terminal_pty_encerrado: false,
-            terminal_pty_erro: None,
             shell_rrs: None,
             shell_entrada: String::new(),
             shell_hist_idx: None,
-            terminal_modo_powershell: false,
             ferramentas_info: None,
             ferramentas_ocupado: false,
             ferramentas_conferindo: false,
@@ -4197,6 +4179,31 @@ mod tests {
         assert!(ts.contains("let shortcuts = [\n                (\"⚡ cargo check\", \"cargo check\"),"), "atalhos devem ser literais");
         assert!(ts.contains("let cmd = self.terminal_cmd_input.clone();"));
         assert!(ts.contains("let expr = std::mem::take(&mut self.terminal_repl_input);"));
+    }
+
+    /// Pedido do Fabricio (01/12): o Rust Studio tem terminal próprio e não pode abrir o terminal
+    /// do computador nem piscar janelas pretas (parecia vírus).
+    #[test]
+    fn estudio_rust_nao_abre_terminal_do_computador_nem_pisca_janela() {
+        for (nome, src) in [
+            ("terminal_studio.rs", include_str!("terminal_studio.rs")),
+            ("gui/terminal_studio.rs", include_str!("gui/terminal_studio.rs")),
+            ("gui/terminal_pty.rs", include_str!("gui/terminal_pty.rs")),
+            ("ferramentas.rs", include_str!("ferramentas.rs")),
+        ] {
+            let code = src[..src.find("#[cfg(test)]").unwrap_or(src.len())].to_lowercase();
+            assert!(!code.contains("egui_term"), "{nome} usa o pseudoterminal do PowerShell");
+            for prog in ["powershell", "pwsh", "wt\"", "cmd\"", "cmd.exe", "conhost"] {
+                for chamada in [format!("new(\"{prog}"), format!("oculto(\"{prog}")] {
+                    assert!(!code.contains(&chamada), "{nome} chama {prog}");
+                }
+            }
+        }
+        // Todo processo de fundo passa por `run_limited`, que liga o CREATE_NO_WINDOW antes de iniciar.
+        let sub = include_str!("subprocess.rs");
+        let rl = &sub[sub.find("pub fn run_limited").unwrap()..];
+        assert!(rl[..rl.find("cmd.spawn()").unwrap()].contains("sem_janela(&mut cmd);"));
+        assert!(include_str!("terminal_studio.rs").contains("crate::subprocess::oculto(cmd)"), "run_silent sem janela");
     }
 
     #[test]

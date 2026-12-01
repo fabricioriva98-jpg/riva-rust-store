@@ -188,7 +188,7 @@ fn steam_root() -> Option<PathBuf> {
     let mut candidates = Vec::new();
     #[cfg(target_os = "windows")]
     {
-        if let Ok(out) = std::process::Command::new("reg")
+        if let Ok(out) = crate::subprocess::oculto("reg")
             .args(["query", r"HKCU\Software\Valve\Steam", "/v", "SteamPath"])
             .output()
         {
@@ -329,7 +329,7 @@ pub fn gog_games_from_reg(output: &str) -> Vec<ExternalGame> {
 
 pub fn gog_games() -> Vec<ExternalGame> {
     #[cfg(target_os = "windows")]
-    if let Ok(out) = std::process::Command::new("reg")
+    if let Ok(out) = crate::subprocess::oculto("reg")
         .args(["query", r"HKLM\SOFTWARE\WOW6432Node\GOG.com\Games", "/s"])
         .output()
     {
@@ -343,7 +343,7 @@ pub fn gog_games() -> Vec<ExternalGame> {
 pub fn xbox_games() -> Vec<ExternalGame> {
     let mut games = Vec::new();
     #[cfg(target_os = "windows")]
-    if let Ok(out) = std::process::Command::new("reg")
+    if let Ok(out) = crate::subprocess::oculto("reg")
         .args(["query", r"HKCU\System\GameConfigStore\Children", "/s"])
         .output()
     {
@@ -430,7 +430,7 @@ pub fn ea_games() -> Vec<ExternalGame> {
         r"HKLM\SOFTWARE\Electronic Arts\EA Desktop\InstalledGames",
         r"HKLM\SOFTWARE\WOW6432Node\Electronic Arts\EA Games",
     ] {
-        if let Ok(out) = std::process::Command::new("reg").args(["query", key, "/s"]).output() {
+        if let Ok(out) = crate::subprocess::oculto("reg").args(["query", key, "/s"]).output() {
             let text = String::from_utf8_lossy(&out.stdout);
             for line in text.lines() {
                 let line = line.trim();
@@ -460,7 +460,7 @@ pub fn ea_games() -> Vec<ExternalGame> {
 pub fn ubisoft_games() -> Vec<ExternalGame> {
     let mut games = Vec::new();
     #[cfg(target_os = "windows")]
-    if let Ok(out) = std::process::Command::new("reg")
+    if let Ok(out) = crate::subprocess::oculto("reg")
         .args(["query", r"HKLM\SOFTWARE\WOW6432Node\Ubisoft\Launcher\Installs", "/s"])
         .output()
     {

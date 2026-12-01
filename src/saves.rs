@@ -47,7 +47,7 @@ fn ps_quote(p: &Path) -> String {
 
 #[cfg(target_os = "windows")]
 fn run_powershell(script: &str) -> Result<()> {
-    let out = std::process::Command::new("powershell")
+    let out = crate::subprocess::oculto("powershell")
         .args(["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", script])
         .output()
         .context("não foi possível executar o PowerShell")?;

@@ -1,3 +1,5 @@
+#![cfg_attr(all(windows, not(test)), windows_subsystem = "windows")]
+
 mod db;
 mod downloader;
 mod ferramentas;
@@ -214,33 +216,30 @@ fn resolve_app_path(p: &std::path::Path) -> PathBuf {
     p.to_path_buf()
 }
 
+/// A RRS é programa de janela (`windows_subsystem`): o clique duplo não abre console nenhum.
+/// Chamada com argumentos pela linha de comando, ela se liga ao terminal de quem chamou
+/// para mostrar as mensagens (`gitstore search ...`, `gitstore ferramentas`).
 #[cfg(target_os = "windows")]
-fn hide_console_if_double_clicked() {
+fn usar_console_de_quem_chamou() {
     #[link(name = "kernel32")]
     extern "system" {
-        fn GetConsoleProcessList(lpdwProcessList: *mut u32, dwProcessCount: u32) -> u32;
-        fn FreeConsole() -> i32;
+        fn AttachConsole(dw_process_id: u32) -> i32;
     }
+    const ATTACH_PARENT_PROCESS: u32 = u32::MAX;
     unsafe {
-        let mut pids = [0u32; 2];
-        let count = GetConsoleProcessList(pids.as_mut_ptr(), 2);
-        // Se count == 1, o processo foi aberto por clique duplo no Explorer (não dentro de um terminal existente)
-        if count == 1 {
-            let _ = FreeConsole();
-        }
+        let _ = AttachConsole(ATTACH_PARENT_PROCESS);
     }
 }
 
 #[tokio::main]
 async fn main() -> Result<()> {
+    #[cfg(target_os = "windows")]
+    if std::env::args_os().len() > 1 {
+        usar_console_de_quem_chamou();
+    }
     let cli = Cli::parse();
     // Rust e Git portáteis da RRS (se instalados) entram no PATH só deste processo.
     ferramentas::aplicar_no_processo();
-
-    if cli.cmd.is_none() {
-        #[cfg(target_os = "windows")]
-        hide_console_if_double_clicked();
-    }
 
     // Se o usuário deu clique duplo no arquivo "Instalador - RRS Riva Rust Store.exe" sem subcomando,
     // abre o Assistente Gráfico de Instalação!
@@ -306,6 +305,13 @@ async fn main() -> Result<()> {
             println!("Cargo: {}", s.cargo.as_deref().unwrap_or("-"));
             println!("clippy: {} | rustfmt: {}", s.clippy, s.rustfmt);
             println!("Git: {}", s.git.as_deref().unwrap_or("não instalado"));
+            let cwd = std::env::current_dir().unwrap_or_default();
+            for prog in ["rustc", "cargo", "git"] {
+                let onde = shell_rrs::encontrar_programa(prog, &cwd).map(|p| p.display().to_string()).unwrap_or_else(|e| e);
+                println!("{prog} usado pela RRS: {onde}");
+            }
+            let env = terminal_studio::detect_rust_env();
+            println!("Versão detectada na tela do Rust Studio: {}", env.rustc_version.as_deref().unwrap_or("nenhuma"));
             Ok(())
         }
         Cmd::Import => {

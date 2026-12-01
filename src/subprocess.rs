@@ -10,6 +10,26 @@ use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+/// Comando que **não abre janela de console** no Windows (sem as "piscadas" pretas na tela).
+/// Todo processo de fundo da RRS (consultas de versão, compilação, git, reg, winget...) usa isto.
+pub fn oculto(programa: impl AsRef<std::ffi::OsStr>) -> Command {
+    let mut c = Command::new(programa);
+    sem_janela(&mut c);
+    c
+}
+
+/// Liga a opção CREATE_NO_WINDOW num comando já montado.
+pub fn sem_janela(c: &mut Command) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        c.creation_flags(CREATE_NO_WINDOW);
+    }
+    #[cfg(not(windows))]
+    let _ = c;
+}
+
 /// Tempo máximo e tamanho máximo guardado de cada saída (stdout e stderr, separadamente).
 #[derive(Debug, Clone, Copy)]
 pub struct Limits {
@@ -72,6 +92,7 @@ fn human(d: Duration) -> String {
 /// Para o processo e os filhos dele quando passa de `limits.timeout` ou quando `cancel` vira `true`.
 pub fn run_limited(mut cmd: Command, limits: Limits, cancel: Option<&AtomicBool>) -> std::io::Result<LimitedOutput> {
     let start = Instant::now();
+    sem_janela(&mut cmd);
     cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = cmd.spawn()?;
 
@@ -147,7 +168,7 @@ fn read_capped_into(mut r: impl Read, max: usize, buf: &Mutex<(Vec<u8>, bool)>) 
 pub(crate) fn kill_tree(child: &mut Child) {
     #[cfg(target_os = "windows")]
     {
-        let _ = Command::new("taskkill")
+        let _ = oculto("taskkill")
             .args(["/PID", &child.id().to_string(), "/T", "/F"])
             .stdin(Stdio::null())
             .stdout(Stdio::null())

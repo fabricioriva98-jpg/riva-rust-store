@@ -170,47 +170,6 @@ pub fn aplicar_no_processo() {
     }
 }
 
-/// Texto entre aspas simples do PowerShell ('' escapa a aspa).
-fn ps_literal(s: &str) -> String {
-    format!("'{}'", s.replace('\'', "''"))
-}
-
-/// Comando de abertura do terminal embutido: põe as ferramentas no ambiente da sessão e mostra
-/// um resumo. Só texto fixo e caminhos da RRS; nada vindo de catálogo, rede ou IA entra aqui.
-pub fn script_inicio_powershell(r: &Path) -> String {
-    let mut s = String::new();
-    if rust_instalado(r) {
-        s.push_str(&format!(
-            "$env:RUSTUP_HOME={}; $env:CARGO_HOME={}; Remove-Item Env:RUSTUP_TOOLCHAIN -ErrorAction SilentlyContinue; ",
-            ps_literal(&rustup_home(r).to_string_lossy()),
-            ps_literal(&cargo_home(r).to_string_lossy())
-        ));
-    }
-    for p in pastas_no_path(r).iter().rev() {
-        let lit = ps_literal(&p.to_string_lossy());
-        s.push_str(&format!(
-            "if (-not (($env:PATH -split ';') -contains {lit})) {{ $env:PATH={lit}+';'+$env:PATH }}; "
-        ));
-    }
-    s.push_str("Write-Host 'Terminal da RRS - Riva Rust Store' -ForegroundColor Cyan; ");
-    if rust_instalado(r) || git_instalado(r) {
-        let mut itens = Vec::new();
-        if rust_instalado(r) {
-            itens.push("cargo, rustc, rustup, clippy, rustfmt");
-        }
-        if git_instalado(r) {
-            itens.push("git");
-        }
-        s.push_str(&format!(
-            "Write-Host {} -ForegroundColor DarkGray",
-            ps_literal(&format!("Ferramentas portateis prontas: {}", itens.join(", ")))
-        ));
-    } else {
-        s.push_str("Write-Host 'Sem ferramentas portateis ainda: instale em Ferramentas.' -ForegroundColor DarkGray");
-    }
-    s
-}
-
 #[cfg(windows)]
 fn esconder_janela(c: &mut Command) {
     use std::os::windows::process::CommandExt;
@@ -492,25 +451,12 @@ mod tests {
     }
 
     #[test]
-    fn script_do_terminal_escapa_aspas_e_so_usa_texto_fixo() {
-        assert_eq!(ps_literal("D:\\it's"), "'D:\\it''s'");
-        let dir = std::env::temp_dir().join("rrs-ferr-teste-vazia-nao-existe");
-        let s = script_inicio_powershell(&dir);
-        assert!(s.contains("Terminal da RRS"));
-        assert!(s.contains("instale em Ferramentas"));
-        assert!(!s.contains("RUSTUP_HOME"));
-    }
-
-    #[test]
     fn rust_portatil_ignora_toolchain_fixada_por_quem_abriu() {
         let r = std::env::temp_dir().join(format!("rrs-ferr-teste-{}", std::process::id()));
         std::fs::create_dir_all(cargo_bin(&r)).unwrap();
         for f in ["cargo", "rustc"] {
             std::fs::write(cargo_bin(&r).join(exe(f)), b"").unwrap();
         }
-        let s = script_inicio_powershell(&r);
-        assert!(s.contains("Remove-Item Env:RUSTUP_TOOLCHAIN"));
-        assert!(s.contains("$env:CARGO_HOME="));
         let mut c = Command::new("x");
         aplicar_env(&mut c, &r);
         assert!(c.get_envs().any(|(k, v)| k == "RUSTUP_TOOLCHAIN" && v.is_none()));

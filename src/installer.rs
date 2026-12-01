@@ -279,7 +279,7 @@ fn create_windows_shortcuts_and_path(
             ));
         }
 
-        let _ = Command::new("powershell")
+        let _ = crate::subprocess::oculto("powershell")
             .args(["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", &script])
             .status();
     }
@@ -300,7 +300,7 @@ pub fn add_dir_to_user_path(dir: &Path) -> Result<()> {
                  [Environment]::SetEnvironmentVariable('Path', $newPath, 'User');\n\
              }}\n"
         );
-        let status = Command::new("powershell")
+        let status = crate::subprocess::oculto("powershell")
             .args(["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", &script])
             .status()
             .context("não foi possível executar o PowerShell")?;
@@ -320,7 +320,7 @@ fn remove_windows_shortcuts() -> Result<()> {
             $progs = [Environment]::GetFolderPath('Programs');\n\
             Remove-Item -Path (Join-Path $desk 'RRS - Riva Rust Store.lnk') -Force -ErrorAction SilentlyContinue;\n\
             Remove-Item -Path (Join-Path $progs 'RRS - Riva Rust Store.lnk') -Force -ErrorAction SilentlyContinue;\n";
-        let _ = Command::new("powershell")
+        let _ = crate::subprocess::oculto("powershell")
             .args(["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", script])
             .status();
     }
