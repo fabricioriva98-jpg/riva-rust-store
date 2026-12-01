@@ -481,6 +481,7 @@ impl StoreGui {
             }
             auto_sync_daily = db::get_setting(&conn, db::SETTING_AUTO_SYNC_DAILY).as_deref() != Some("false");
             include_prerelease = db::get_setting(&conn, db::SETTING_INCLUDE_PRERELEASE).as_deref() == Some("true");
+            db::carregar_idade_minima(&conn);
             last_daily_sync = db::get_setting(&conn, db::SETTING_LAST_DAILY_SYNC)
                 .and_then(|t| chrono::DateTime::parse_from_rfc3339(&t).ok())
                 .map(|t| t.with_timezone(&chrono::Utc));
@@ -745,6 +746,7 @@ impl StoreGui {
             }
             self.auto_sync_daily = db::get_setting(&conn, db::SETTING_AUTO_SYNC_DAILY).as_deref() != Some("false");
             self.include_prerelease = db::get_setting(&conn, db::SETTING_INCLUDE_PRERELEASE).as_deref() == Some("true");
+            db::carregar_idade_minima(&conn);
             self.last_daily_sync = db::get_setting(&conn, db::SETTING_LAST_DAILY_SYNC)
                 .and_then(|t| chrono::DateTime::parse_from_rfc3339(&t).ok())
                 .map(|t| t.with_timezone(&chrono::Utc));
@@ -1442,7 +1444,9 @@ impl StoreGui {
                 }
 
                 let mut discovered_new = 0;
-                if manual || has_token {
+                // Só na sincronização pedida pelo usuário: a automática não põe app sem curadoria
+                // no catálogo (pendência R2 da revisão de 25/10).
+                if manual {
                     events.lock().unwrap().push(BgEvent::Status(
                         "Descobrindo novos aplicativos populares em Rust no GitHub...".into(),
                     ));
@@ -1484,7 +1488,9 @@ impl StoreGui {
                                             kind: Some("ferramenta".into()),
                                             category: Some("Utilitários Rust".into()),
                                             tags: Some("rust,github,descoberta".into()),
-                                            summary: None,
+                                            summary: Some(
+                                                "Descoberto pela sincronização com o GitHub; ainda não revisado.".into(),
+                                            ),
                                             trust_score: rep.score,
                                             trust_level: rep.level.to_string(),
                                             trust_notes: rep.notes,
@@ -3448,7 +3454,15 @@ impl StoreGui {
                 ui.add(
                     egui::ProgressBar::new(app.trust_score as f32 / 100.0)
                         .fill(t_col)
-                        .text(format!("{} {}/100", tr(self.lang, "Índice de Confiança:"), app.trust_score)),
+                        .text(format!("{} {}/100", tr(self.lang, "Reputação do repositório:"), app.trust_score)),
+                );
+                ui.label(
+                    RichText::new(tr(
+                        self.lang,
+                        "A nota vem só de dados públicos do repositório (idade, atividade, estrelas, licença, releases). Não é antivírus nem auditoria do código: confira o SHA-256 e o VirusTotal antes de instalar.",
+                    ))
+                    .size(11.5)
+                    .color(Color32::from_rgb(175, 185, 200)),
                 );
 
                 ui.add_space(8.0);
@@ -4071,7 +4085,7 @@ fn trust_short_badge(score: i32) -> (String, Color32) {
 
 fn trust_badge(score: i32, lang: Lang) -> (String, Color32) {
     if score >= 70 {
-        (format!("✔ {score}/100 {}", tr(lang, "Verificado")), Color32::from_rgb(30, 135, 75))
+        (format!("✔ {score}/100 {}", tr(lang, "Boa reputação")), Color32::from_rgb(30, 135, 75))
     } else if score >= 40 {
         (format!("⚠ {score}/100 {}", tr(lang, "Atenção")), Color32::from_rgb(185, 130, 20))
     } else {

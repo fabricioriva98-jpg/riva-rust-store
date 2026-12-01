@@ -126,9 +126,15 @@ impl App {
 
     pub fn has_update(&self) -> bool {
         match &self.installed {
-            Some(inst) => !self.latest_tag.is_empty() && inst.installed_tag != self.latest_tag,
+            Some(inst) => !self.latest_tag.is_empty() && inst.installed_tag != self.latest_tag && self.release_madura(),
             None => false,
         }
+    }
+
+    /// A release já tem a idade mínima escolhida em Configurações (0 = oferece na hora).
+    /// Data ilegível não segura a atualização.
+    pub fn release_madura(&self) -> bool {
+        release_madura_em(&self.released_at, idade_minima_dias(), chrono::Utc::now())
     }
 
     pub fn display_summary(&self) -> &str {
@@ -478,6 +484,34 @@ pub const SETTING_AUTO_SYNC_DAILY: &str = "auto_sync_daily";
 /// Contar pré-releases (versões de teste) ao procurar atualizações.
 pub const SETTING_INCLUDE_PRERELEASE: &str = "incluir_prereleases";
 pub const SETTING_LAST_DAILY_SYNC: &str = "last_daily_sync";
+/// Dias que uma release nova precisa ter antes de ser oferecida como atualização (0, 1, 3 ou 7).
+pub const SETTING_IDADE_MINIMA: &str = "idade_minima_atualizacao_dias";
+
+static IDADE_MINIMA: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+pub fn idade_minima_dias() -> u32 {
+    IDADE_MINIMA.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+pub fn definir_idade_minima(dias: u32) {
+    IDADE_MINIMA.store(dias, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn carregar_idade_minima(conn: &Connection) {
+    let dias = get_setting(conn, SETTING_IDADE_MINIMA).and_then(|v| v.parse().ok()).unwrap_or(0);
+    definir_idade_minima(dias);
+}
+
+/// `released_at` em RFC 3339 (como vem do GitHub); vazio ou inválido conta como madura.
+pub fn release_madura_em(released_at: &str, min_dias: u32, agora: chrono::DateTime<chrono::Utc>) -> bool {
+    if min_dias == 0 {
+        return true;
+    }
+    match chrono::DateTime::parse_from_rfc3339(released_at.trim()) {
+        Ok(t) => (agora - t.with_timezone(&chrono::Utc)).num_hours() >= i64::from(min_dias) * 24,
+        Err(_) => true,
+    }
+}
 
 /// Verifica se a sincronização diária com o GitHub deve ser executada (intervalo >= 24h ou nunca executada, e configuração ativa).
 pub fn should_run_daily_sync(conn: &Connection) -> bool {
@@ -847,6 +881,16 @@ pub fn import_catalog_str(conn: &Connection, raw: &str, source_label: &str) -> R
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn idade_minima_segura_release_recente() {
+        let agora = chrono::DateTime::parse_from_rfc3339("2026-12-01T12:00:00Z").unwrap().with_timezone(&chrono::Utc);
+        assert!(release_madura_em("2026-11-30T12:00:00Z", 0, agora), "0 = na hora");
+        assert!(!release_madura_em("2026-11-30T12:00:00Z", 3, agora), "1 dia < 3 dias");
+        assert!(release_madura_em("2026-11-27T12:00:00Z", 3, agora), "4 dias >= 3");
+        assert!(release_madura_em("", 7, agora), "sem data não trava");
+        assert!(release_madura_em("lixo", 7, agora));
+    }
 
     fn mem() -> Connection {
         open(":memory:").unwrap()

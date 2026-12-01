@@ -253,7 +253,7 @@ pub fn evaluate_metadata(
     } else if score < 70 {
         "🟡 ATENÇÃO"
     } else {
-        "🟢 CONFIÁVEL"
+        "🟢 BOA REPUTAÇÃO"
     };
     Report { score, level, notes }
 }

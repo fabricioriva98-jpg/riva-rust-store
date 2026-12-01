@@ -571,7 +571,7 @@ async fn save_repo_if_installable(
     };
     db::upsert(conn, &app)?;
     println!(
-        "  ✔ {} ({}) [{}] — Confiança: {}/100",
+        "  ✔ {} ({}) [{}] — Reputação: {}/100",
         app.full_name, app.latest_tag, app.platforms, app.trust_score
     );
     Ok(true)
@@ -975,7 +975,7 @@ fn print_line(a: &db::App) {
 fn show(a: &db::App) {
     println!("{}  ({})", a.full_name, a.url);
     println!(
-        "⭐ {}   Licença: {}   Última release: {}   Confiança: {}/100 ({})",
+        "⭐ {}   Licença: {}   Última release: {}   Reputação: {}/100 ({})",
         a.stars, a.license, a.latest_tag, a.trust_score, a.trust_level
     );
     println!(

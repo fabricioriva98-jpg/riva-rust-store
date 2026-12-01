@@ -497,6 +497,27 @@ impl StoreGui {
                 }
             }
             hint(ui, &self.tr("Pré-releases são versões de teste: chegam antes, mas podem ter erros."));
+            ui.add_space(6.0);
+
+            // Idade mínima da release antes de oferecer a atualização (como no Obtainium).
+            let atual = db::idade_minima_dias();
+            let mut escolha = atual;
+            ui.horizontal_wrapped(|ui| {
+                ui.label(self.tr("Esperar uma versão nova completar:"));
+                for (dias, rotulo) in [(0u32, "na hora"), (1, "1 dia"), (3, "3 dias"), (7, "7 dias")] {
+                    ui.selectable_value(&mut escolha, dias, self.tr(rotulo));
+                }
+            });
+            if escolha != atual {
+                db::definir_idade_minima(escolha);
+                if let Ok(conn) = db::open(&self.db_path) {
+                    let _ = db::set_setting(&conn, db::SETTING_IDADE_MINIMA, &escolha.to_string());
+                }
+            }
+            hint(
+                ui,
+                &self.tr("Versões recém-publicadas às vezes saem com erro ou são retiradas e trocadas. Esperar alguns dias deixa outras pessoas testarem antes (ideia do Obtainium)."),
+            );
             ui.add_space(8.0);
 
             // Botão de sincronização sob demanda
