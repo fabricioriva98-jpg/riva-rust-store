@@ -1056,6 +1056,26 @@ mod tests {
         assert!(entries.iter().any(|e| crate::github::is_rust_language(&e.language)));
     }
 
+    /// Curadoria manual (seção 5 do CONTINUIDADE): todo app tem um tipo que alguma seção da loja
+    /// mostra, categoria legível (não lista de tópicos) e resumo em português.
+    #[test]
+    fn catalogo_embutido_tem_curadoria_completa() {
+        let v: Vec<serde_json::Value> = serde_json::from_str(EMBEDDED_CATALOG.trim_start_matches('\u{feff}')).unwrap();
+        const TIPOS: &[&str] = &["app", "ai-app", "tool", "cli", "game", "re-game", "emulator", "re-app"];
+        let mut nomes = std::collections::HashSet::new();
+        for app in &v {
+            let nome = app["full_name"].as_str().unwrap_or("?");
+            assert!(nomes.insert(nome.to_lowercase()), "repetido: {nome}");
+            let kind = app["kind"].as_str().unwrap_or("");
+            assert!(TIPOS.contains(&kind), "{nome}: tipo {kind:?} não aparece em nenhuma seção");
+            let cat = app["category"].as_str().unwrap_or("");
+            assert!(!cat.is_empty() && !cat.contains(','), "{nome}: categoria {cat:?}");
+            let resumo = app["summary"].as_str().unwrap_or("");
+            assert!(resumo.len() >= 30 && !resumo.contains("Descoberto pela sincronização"), "{nome}: sem resumo revisado");
+        }
+        assert!(v.len() >= 200, "catálogo com {} apps", v.len());
+    }
+
     #[test]
     fn sincronizacao_diaria_deve_respeitar_tempo_e_toggle() {
         let c = mem();

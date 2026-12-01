@@ -462,6 +462,8 @@ async fn sync(
     }
 
     let mut saved = 0;
+    // Pedido só de repositórios específicos: nunca cai na busca geral (gastaria a cota da API à toa)
+    let so_especificos = !specific_repos.is_empty() && extra_queries.is_empty();
 
     // 1. Se o usuário passou repositórios específicos (--repo dono/repo)
     for r_name in specific_repos {
@@ -478,7 +480,7 @@ async fn sync(
     }
 
     // 2. Se não passou apenas repos específicos ou pediu query
-    if saved == 0 || !extra_queries.is_empty() {
+    if (saved == 0 && !so_especificos) || !extra_queries.is_empty() {
         let queries: Vec<String> = if extra_queries.is_empty() {
             DEFAULT_QUERIES.iter().map(|s| s.to_string()).collect()
         } else {
