@@ -37,8 +37,6 @@ pub struct Limits {
     pub max_output: usize,
 }
 
-/// Terminal integrado: builds grandes passam de 10 min; o botão Parar cobre o resto.
-pub const TERMINAL: Limits = Limits { timeout: Duration::from_secs(30 * 60), max_output: 1024 * 1024 };
 /// Compilação de um arquivo com o `rustc` (lições e avaliador).
 pub const COMPILE: Limits = Limits { timeout: Duration::from_secs(60), max_output: 256 * 1024 };
 /// Execução de um programa de lição ou do avaliador.
@@ -55,6 +53,7 @@ pub struct LimitedOutput {
     pub timed_out: bool,
     pub cancelled: bool,
     pub truncated: bool,
+    #[cfg_attr(not(test), allow(dead_code))]
     pub elapsed: Duration,
 }
 
@@ -246,7 +245,7 @@ mod tests {
         let cmd = test_cmd("Start-Sleep -Seconds 60");
         #[cfg(not(target_os = "windows"))]
         let cmd = test_cmd("sleep 60");
-        let out = run_limited(cmd, TERMINAL, Some(&cancel)).unwrap();
+        let out = run_limited(cmd, Limits { timeout: Duration::from_secs(30 * 60), max_output: 1024 * 1024 }, Some(&cancel)).unwrap();
         assert!(out.cancelled);
         assert!(out.elapsed < Duration::from_secs(15), "{:?}", out.elapsed);
     }

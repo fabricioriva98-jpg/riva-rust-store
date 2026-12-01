@@ -18,8 +18,6 @@ mod phase3;
 mod settings;
 mod social;
 mod rust_lib;
-mod terminal_studio;
-mod terminal_pty;
 
 /// Etapas do login com o GitHub (código no navegador ou token pessoal).
 #[derive(Debug, Clone, PartialEq)]
@@ -46,8 +44,6 @@ enum NavSection {
     CppToRust,
     LearnRust,
     RustLib,
-    RustStudio,
-    IdeMirror,
 }
 
 #[derive(PartialEq, Clone, Copy)]
@@ -58,9 +54,6 @@ enum SortBy {
     Updated,
     Playtime,
 }
-
-/// Linhas guardadas no console do terminal integrado (as mais antigas saem primeiro).
-const MAX_TERMINAL_LINES: usize = 5000;
 
 /// Fila de resultados das tarefas em segundo plano. Quem empurra um evento acorda a tela
 /// (`request_repaint`), porque a interface não fica redesenhando sem motivo.
@@ -162,17 +155,6 @@ enum BgEvent {
     },
     CommunityThread(Result<crate::community::DiscussionThread, String>),
     LearnRunFinished(crate::learn::RunResult),
-    TerminalCommandFinished(crate::terminal_studio::TerminalOutput),
-    IdeActionFinished(Result<String, String>),
-    DevEnvDetected {
-        env: crate::terminal_studio::RustEnvInfo,
-        ides: Vec<crate::ide::IdeInfo>,
-    },
-    /// Andamento da instalação de uma ferramenta portátil (Rust/Git).
-    FerramentasProgresso(String),
-    /// Fim da instalação/atualização: versão instalada ou erro.
-    FerramentasFim(Result<String, String>),
-    FerramentasSituacao(crate::ferramentas::Situacao),
     Error(String),
 }
 
@@ -361,39 +343,8 @@ pub struct StoreGui {
     rust_lib_category_filter: String,
     rust_lib_active_tab: usize,
 
-    // Terminal Integrado & Espelho de IDEs
-    terminal_logs: Vec<(crate::terminal_studio::TerminalLineKind, String)>,
-    terminal_working_dir: PathBuf,
-    /// Campo editável da pasta de trabalho do terminal
-    terminal_dir_input: String,
-    /// Botão Parar do terminal e do avaliador
-    terminal_cancel: Arc<std::sync::atomic::AtomicBool>,
     /// Botão Parar das lições
     learn_cancel: Arc<std::sync::atomic::AtomicBool>,
-    terminal_cmd_input: String,
-    terminal_cmd_history: Vec<String>,
-    terminal_cmd_history_idx: Option<usize>,
-    terminal_is_running: bool,
-    terminal_active_tab: usize,
-    /// Terminal próprio da RRS (interpretador em Rust, sem PowerShell); criado ao abrir a aba.
-    shell_rrs: Option<crate::shell_rrs::Shell>,
-    shell_entrada: String,
-    shell_hist_idx: Option<usize>,
-    ferramentas_info: Option<crate::ferramentas::Situacao>,
-    ferramentas_ocupado: bool,
-    ferramentas_conferindo: bool,
-    ferramentas_msg: String,
-    ferramentas_remover: Option<crate::ferramentas::Ferramenta>,
-    terminal_repl_input: String,
-    cargo_add_input: String,
-    rust_ide_code: String,
-    rust_ide_hide_output: bool,
-    cargo_new_name: String,
-    cargo_new_is_bin: bool,
-    rust_env_info: Option<crate::terminal_studio::RustEnvInfo>,
-    /// Editores detectados (uma vez, em segundo plano; botão Atualizar repete)
-    detected_ides: Vec<crate::ide::IdeInfo>,
-    dev_env_detecting: bool,
 
     // Temas e Aparência
     theme: crate::theme::AppTheme,
@@ -568,33 +519,7 @@ impl StoreGui {
             rust_lib_search: String::new(),
             rust_lib_category_filter: "todas".to_string(),
             rust_lib_active_tab: 0,
-            terminal_logs: Vec::new(),
-            terminal_working_dir: PathBuf::new(),
-            terminal_dir_input: String::new(),
-            terminal_cancel: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             learn_cancel: Arc::new(std::sync::atomic::AtomicBool::new(false)),
-            terminal_cmd_input: String::new(),
-            terminal_cmd_history: Vec::new(),
-            terminal_cmd_history_idx: None,
-            terminal_is_running: false,
-            terminal_active_tab: 0,
-            shell_rrs: None,
-            shell_entrada: String::new(),
-            shell_hist_idx: None,
-            ferramentas_info: None,
-            ferramentas_ocupado: false,
-            ferramentas_conferindo: false,
-            ferramentas_msg: String::new(),
-            ferramentas_remover: None,
-            terminal_repl_input: String::new(),
-            cargo_add_input: String::new(),
-            rust_ide_code: "fn main() {\n    println!(\"🦀 Bem-vindo ao Terminal & IDE Dedicada do Rust!\");\n    let app = \"RRS - Riva Rust Store\";\n    println!(\"Ambiente pronto para programar, compilar e testar em: {}\", app);\n}\n".to_string(),
-            rust_ide_hide_output: false,
-            cargo_new_name: String::new(),
-            cargo_new_is_bin: true,
-            rust_env_info: None,
-            detected_ides: Vec::new(),
-            dev_env_detecting: false,
             theme,
             accent_color,
             downloads: downloader::DownloadManager::default(),
@@ -844,7 +769,7 @@ impl StoreGui {
                             true
                         }
                     }
-                    NavSection::CppToRust | NavSection::LearnRust | NavSection::RustLib | NavSection::RustStudio | NavSection::IdeMirror => true,
+                    NavSection::CppToRust | NavSection::LearnRust | NavSection::RustLib => true,
                 };
                 section_ok && self.matches_global_filters(a)
             })
@@ -1054,71 +979,6 @@ impl StoreGui {
                     self.busy_task = None;
                     self.learn_is_running = false;
                     self.learn_output = Some(res);
-                }
-                BgEvent::IdeActionFinished(res) => {
-                    self.busy_task = None;
-                    (self.status_msg, self.status_is_error) = match res {
-                        Ok(msg) => (format!("✔ {msg}"), false),
-                        Err(e) => (format!("❌ {e}"), true),
-                    };
-                }
-                BgEvent::DevEnvDetected { env, ides } => {
-                    self.rust_env_info = Some(env);
-                    self.detected_ides = ides;
-                    self.dev_env_detecting = false;
-                }
-                BgEvent::FerramentasProgresso(msg) => self.ferramentas_msg = msg,
-                BgEvent::FerramentasFim(res) => {
-                    self.ferramentas_ocupado = false;
-                    let (msg, erro) = match res {
-                        Ok(v) => (format!("✔ {v}"), false),
-                        Err(e) => (format!("❌ {e}"), true),
-                    };
-                    self.ferramentas_msg = msg.clone();
-                    self.status_msg = msg;
-                    self.status_is_error = erro;
-                    self.spawn_ferramentas_situacao();
-                    self.spawn_dev_env_detection();
-                }
-                BgEvent::FerramentasSituacao(s) => {
-                    self.ferramentas_info = Some(s);
-                    self.ferramentas_conferindo = false;
-                }
-                BgEvent::TerminalCommandFinished(out) => {
-                    self.terminal_is_running = false;
-                    if !out.stdout.is_empty() {
-                        for line in out.stdout.lines() {
-                            self.terminal_logs.push((
-                                crate::terminal_studio::TerminalLineKind::Stdout,
-                                line.to_string(),
-                            ));
-                        }
-                    }
-                    if !out.stderr.is_empty() {
-                        for line in out.stderr.lines() {
-                            self.terminal_logs.push((
-                                crate::terminal_studio::TerminalLineKind::Stderr,
-                                line.to_string(),
-                            ));
-                        }
-                    }
-                    let status_txt = if out.success {
-                        format!("✔ {} ({:.2}s)", self.tr("Comando concluído"), (out.elapsed_ms as f64) / 1000.0)
-                    } else {
-                        format!("❌ {} ({:.2}s)", self.tr("Comando falhou"), (out.elapsed_ms as f64) / 1000.0)
-                    };
-                    if let Some(n) = &out.notice {
-                        self.terminal_logs.push((crate::terminal_studio::TerminalLineKind::SystemInfo, format!("⏹ {n}")));
-                    }
-                    self.terminal_logs.push((
-                        crate::terminal_studio::TerminalLineKind::SystemInfo,
-                        status_txt.clone(),
-                    ));
-                    // Histórico do console limitado (a saída de cada comando já é limitada a 1 MB)
-                    let excess = self.terminal_logs.len().saturating_sub(MAX_TERMINAL_LINES);
-                    self.terminal_logs.drain(..excess);
-                    self.status_msg = status_txt;
-                    self.status_is_error = !out.success;
                 }
                 BgEvent::CrateResolved(res) => {
                     self.busy_task = None;
@@ -1761,18 +1621,6 @@ impl eframe::App for StoreGui {
                     NavSection::RustLib,
                     &tr(self.lang, "📚  Biblioteca Rust (std & Crates)"),
                 );
-                nav_button(
-                    ui,
-                    &mut self.section,
-                    NavSection::RustStudio,
-                    &tr(self.lang, "⚡  Terminal & IDE Rust (Dedicado)"),
-                );
-                nav_button(
-                    ui,
-                    &mut self.section,
-                    NavSection::IdeMirror,
-                    &tr(self.lang, "🖥️  Espelho de IDEs (VS Code / Antigravity)"),
-                );
 
                 ui.add_space(14.0);
                 ui.separator();
@@ -2010,8 +1858,6 @@ impl eframe::App for StoreGui {
             NavSection::CppToRust
                 | NavSection::LearnRust
                 | NavSection::RustLib
-                | NavSection::RustStudio
-                | NavSection::IdeMirror
                 | NavSection::Settings
         ) {
             let selected_app = self
@@ -2056,14 +1902,6 @@ impl eframe::App for StoreGui {
                 }
                 if self.section == NavSection::RustLib {
                     self.render_rust_lib_browser(ui);
-                    return;
-                }
-                if self.section == NavSection::RustStudio {
-                    self.render_rust_studio(ui);
-                    return;
-                }
-                if self.section == NavSection::IdeMirror {
-                    self.render_ide_mirror(ui);
                     return;
                 }
                 egui::ScrollArea::vertical().show(ui, |ui| {
@@ -2375,8 +2213,6 @@ impl StoreGui {
             NavSection::CppToRust => ("🦀 Tradutor C/C++ ➔ Rust", ""),
             NavSection::LearnRust => ("📖 Aprender & Programar em Rust", ""),
             NavSection::RustLib => ("📚  Biblioteca Rust (std & Crates)", ""),
-            NavSection::RustStudio => ("⚡  Terminal & IDE Rust (Dedicado)", ""),
-            NavSection::IdeMirror => ("🖥️  Espelho de IDEs (VS Code / Antigravity)", ""),
         };
 
         ui.label(RichText::new(tr(self.lang, title)).size(20.0).strong().color(Color32::WHITE));
@@ -4150,101 +3986,20 @@ mod tests {
         panic!("o egui continua pedindo pintura sem motivo");
     }
 
+    /// Pedido do Fabricio (01/12/2026): as telas "Terminal & IDE Rust (Dedicado)" e "Espelho de
+    /// IDEs (VS Code / Antigravity)" saíram do aplicativo (o código está no Obsoleto).
     #[test]
-    fn terminal_so_recebe_o_que_o_usuario_digita() {
-        // O terminal roda qualquer comando no PowerShell: texto do catálogo, do GitHub ou da IA
-        // nunca pode chegar até ele. Só o campo digitado e os atalhos fixos da própria tela.
-        let sources = [
-            ("gui.rs", include_str!("gui.rs")),
-            ("gui/extras.rs", include_str!("gui/extras.rs")),
-            ("gui/learn.rs", include_str!("gui/learn.rs")),
-            ("gui/phase3.rs", include_str!("gui/phase3.rs")),
-            ("gui/rust_lib.rs", include_str!("gui/rust_lib.rs")),
-            ("gui/settings.rs", include_str!("gui/settings.rs")),
-            ("gui/social.rs", include_str!("gui/social.rs")),
-            ("gui/terminal_pty.rs", include_str!("gui/terminal_pty.rs")),
-        ];
-        let call = ["spawn_terminal", "_cmd("].concat();
-        let run = ["run_terminal", "_command("].concat();
-        let eval = ["spawn_terminal", "_eval("].concat();
-        for (name, src) in sources {
-            let code = &src[..src.find("#[cfg(test)]").unwrap_or(src.len())];
-            for needle in [&call, &run, &eval] {
-                assert!(!code.contains(needle.as_str()), "{name} chama {needle}");
-            }
+    fn telas_de_terminal_e_espelho_de_ides_foram_retiradas() {
+        let src = include_str!("gui.rs");
+        let code = &src[..src.find("#[cfg(test)]").unwrap()];
+        for retirado in ["Terminal & IDE Rust", "Espelho de IDEs", "RustStudio", "IdeMirror", "render_rust_studio", "render_ide_mirror"] {
+            assert!(!code.contains(retirado), "gui.rs ainda tem {retirado}");
         }
-        let ts = include_str!("gui/terminal_studio.rs");
-        let calls: Vec<&str> = ts.lines().map(str::trim).filter(|l| l.contains(&call) && !l.contains("fn ")).collect();
-        assert_eq!(calls, ["self.spawn_terminal_cmd(cmd);", "self.spawn_terminal_cmd(&cmd);"]);
-        assert!(ts.contains("let shortcuts = [\n                (\"⚡ cargo check\", \"cargo check\"),"), "atalhos devem ser literais");
-        assert!(ts.contains("let cmd = self.terminal_cmd_input.clone();"));
-        assert!(ts.contains("let expr = std::mem::take(&mut self.terminal_repl_input);"));
-    }
-
-    /// Pedido do Fabricio (01/12): o Rust Studio tem terminal próprio e não pode abrir o terminal
-    /// do computador nem piscar janelas pretas (parecia vírus).
-    #[test]
-    fn estudio_rust_nao_abre_terminal_do_computador_nem_pisca_janela() {
-        for (nome, src) in [
-            ("terminal_studio.rs", include_str!("terminal_studio.rs")),
-            ("gui/terminal_studio.rs", include_str!("gui/terminal_studio.rs")),
-            ("gui/terminal_pty.rs", include_str!("gui/terminal_pty.rs")),
-            ("ferramentas.rs", include_str!("ferramentas.rs")),
-        ] {
-            let code = src[..src.find("#[cfg(test)]").unwrap_or(src.len())].to_lowercase();
-            assert!(!code.contains("egui_term"), "{nome} usa o pseudoterminal do PowerShell");
-            for prog in ["powershell", "pwsh", "wt\"", "cmd\"", "cmd.exe", "conhost"] {
-                for chamada in [format!("new(\"{prog}"), format!("oculto(\"{prog}")] {
-                    assert!(!code.contains(&chamada), "{nome} chama {prog}");
-                }
-            }
+        let main = include_str!("main.rs");
+        for m in ["mod terminal_studio;", "mod ide;", "mod shell_rrs;"] {
+            assert!(!main.contains(m), "main.rs ainda carrega {m}");
         }
-        // Todo processo de fundo passa por `run_limited`, que liga o CREATE_NO_WINDOW antes de iniciar.
-        let sub = include_str!("subprocess.rs");
-        let rl = &sub[sub.find("pub fn run_limited").unwrap()..];
-        assert!(rl[..rl.find("cmd.spawn()").unwrap()].contains("sem_janela(&mut cmd);"));
-        assert!(include_str!("terminal_studio.rs").contains("crate::subprocess::oculto(cmd)"), "run_silent sem janela");
-    }
-
-    #[test]
-    fn terminal_da_rrs_so_recebe_o_que_o_usuario_digita() {
-        // O terminal próprio roda programas: só o campo digitado e os atalhos fixos chegam a ele.
-        let tp = include_str!("gui/terminal_pty.rs");
-        let tp = &tp[..tp.find("#[cfg(").unwrap_or(tp.len())];
-        let chamadas: Vec<&str> = tp
-            .lines()
-            .map(str::trim)
-            .filter(|l| l.contains(".executar(") || l.contains(".enviar_entrada("))
-            .collect();
-        assert_eq!(chamadas, ["sh.executar(cmd);", "sh.enviar_entrada(&linha);", "sh.executar(&linha);"]);
-        assert!(tp.contains("let linha = std::mem::take(&mut self.shell_entrada);"));
-        assert!(tp.contains("let atalhos = [\n                \"cargo check\","), "atalhos devem ser literais");
-        // Ninguém mais na interface fala com o interpretador.
-        for (nome, src) in [
-            ("gui.rs", include_str!("gui.rs")),
-            ("gui/extras.rs", include_str!("gui/extras.rs")),
-            ("gui/learn.rs", include_str!("gui/learn.rs")),
-            ("gui/phase3.rs", include_str!("gui/phase3.rs")),
-            ("gui/rust_lib.rs", include_str!("gui/rust_lib.rs")),
-            ("gui/settings.rs", include_str!("gui/settings.rs")),
-            ("gui/social.rs", include_str!("gui/social.rs")),
-            ("gui/terminal_studio.rs", include_str!("gui/terminal_studio.rs")),
-        ] {
-            let code = &src[..src.find("#[cfg(test)]").unwrap_or(src.len())];
-            assert!(!code.contains("shell_rrs.as_mut()") && !code.contains("Shell::new("), "{nome} usa o interpretador");
-        }
-    }
-
-    #[test]
-    fn tela_do_terminal_nao_detecta_ambiente_a_cada_quadro() {
-        // A detecção roda em `spawn_dev_env_detection` (segundo plano); o desenho só lê o resultado guardado
-        let src = include_str!("gui/terminal_studio.rs");
-        let rust_studio = &src[src.find("fn render_rust_studio").unwrap()..];
-        assert!(!rust_studio.contains("detect_ides("), "detect_ides no desenho da tela");
-        assert!(!rust_studio.contains("detect_rust_env("), "detect_rust_env no desenho da tela");
-        let ide_mirror = &src[src.find("fn render_ide_mirror").unwrap()..];
-        assert!(!ide_mirror.contains("detect_ides("), "detect_ides no desenho da tela");
-        assert!(!ide_mirror.contains("detect_rust_env("), "detect_rust_env no desenho da tela");
+        assert!(!include_str!("../Cargo.toml").contains("egui_term"));
     }
 
     #[test]
@@ -4411,9 +4166,6 @@ mod tests {
             include_str!("downloader.rs"),
             include_str!("translator.rs"),
             include_str!("gui/learn.rs"),
-            include_str!("gui/terminal_pty.rs"),
-            include_str!("gui/terminal_studio.rs"),
-            include_str!("shell_rrs.rs"),
         ] {
             used.extend(string_literal_chars(src));
         }

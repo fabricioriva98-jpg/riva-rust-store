@@ -3,7 +3,6 @@
 mod db;
 mod downloader;
 mod ferramentas;
-mod shell_rrs;
 mod autoupdate;
 mod attestation;
 mod brand;
@@ -16,7 +15,6 @@ mod github;
 mod github_auth;
 mod gui;
 mod installer;
-mod ide;
 mod launchers;
 mod learn;
 mod performance;
@@ -25,7 +23,6 @@ mod sandbox;
 mod saves;
 mod social;
 mod subprocess;
-mod terminal_studio;
 mod theme;
 mod translator;
 mod translator_ai;
@@ -305,13 +302,6 @@ async fn main() -> Result<()> {
             println!("Cargo: {}", s.cargo.as_deref().unwrap_or("-"));
             println!("clippy: {} | rustfmt: {}", s.clippy, s.rustfmt);
             println!("Git: {}", s.git.as_deref().unwrap_or("não instalado"));
-            let cwd = std::env::current_dir().unwrap_or_default();
-            for prog in ["rustc", "cargo", "git"] {
-                let onde = shell_rrs::encontrar_programa(prog, &cwd).map(|p| p.display().to_string()).unwrap_or_else(|e| e);
-                println!("{prog} usado pela RRS: {onde}");
-            }
-            let env = terminal_studio::detect_rust_env();
-            println!("Versão detectada na tela do Rust Studio: {}", env.rustc_version.as_deref().unwrap_or("nenhuma"));
             Ok(())
         }
         Cmd::Import => {

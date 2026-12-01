@@ -1,8 +1,9 @@
 //! Ferramentas portáteis da RRS: Rust (toolchain GNU, sem Visual Studio) e Git (MinGit).
 //!
-//! Ficam numa pasta só da RRS (`%LOCALAPPDATA%\RRS-Ferramentas`), baixadas no primeiro uso,
-//! sem mexer no PATH do Windows. Ao abrir, a RRS coloca essas pastas no PATH **do próprio
-//! processo**: o terminal embutido, o `cargo check` e o avaliador passam a usar essas versões.
+//! Ficam numa pasta só da RRS (`%LOCALAPPDATA%\RRS-Ferramentas`), instaladas pela linha de
+//! comando (`gitstore ferramentas instalar-rust | instalar-git`), sem mexer no PATH do Windows.
+//! Ao abrir, a RRS coloca essas pastas no PATH **do próprio processo**: as lições do
+//! Aprender & Programar e o tradutor passam a compilar com essas versões.
 //!
 //! Segurança: todo download é conferido por SHA-256 antes de rodar ou extrair
 //! (`rustup-init.exe` pelo `.sha256` oficial do static.rust-lang.org; MinGit pelo `digest`
@@ -367,37 +368,6 @@ pub async fn instalar_git(avisar: &(dyn Fn(String) + Send + Sync)) -> Result<Str
     Ok(versao(&git_bin(&r).join(exe("git")), &[], &r).unwrap_or_else(|| format!("MinGit {}", rel.tag_name)))
 }
 
-/// Qual ferramenta remover.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Ferramenta {
-    Rust,
-    Git,
-}
-
-/// Apaga a ferramenta da pasta da RRS (é cache baixado da internet; dá para baixar de novo).
-pub fn remover(f: Ferramenta) -> Result<()> {
-    let r = raiz();
-    let alvos = match f {
-        Ferramenta::Rust => vec![rustup_home(&r), cargo_home(&r)],
-        Ferramenta::Git => vec![mingit_dir(&r)],
-    };
-    for a in alvos {
-        // Só apaga dentro da pasta de ferramentas.
-        if a.starts_with(&r) && a.exists() {
-            std::fs::remove_dir_all(&a).with_context(|| format!("não foi possível remover {}", a.display()))?;
-        }
-    }
-    if f == Ferramenta::Rust {
-        // Volta a usar o Rust do sistema (se houver) nesta sessão.
-        for var in ["RUSTUP_HOME", "CARGO_HOME"] {
-            if std::env::var_os(var).is_some_and(|v| Path::new(&v).starts_with(&r)) {
-                std::env::remove_var(var);
-            }
-        }
-    }
-    Ok(())
-}
-
 /// Instalação e atualização do Rust baixam centenas de MB.
 const LONGO: crate::subprocess::Limits = crate::subprocess::Limits {
     timeout: std::time::Duration::from_secs(45 * 60),
@@ -461,13 +431,5 @@ mod tests {
         aplicar_env(&mut c, &r);
         assert!(c.get_envs().any(|(k, v)| k == "RUSTUP_TOOLCHAIN" && v.is_none()));
         let _ = std::fs::remove_dir_all(&r);
-    }
-
-    #[test]
-    fn remover_nao_sai_da_pasta() {
-        let r = raiz();
-        for p in [rustup_home(&r), cargo_home(&r), mingit_dir(&r)] {
-            assert!(p.starts_with(&r));
-        }
     }
 }

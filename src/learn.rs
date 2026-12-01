@@ -5,6 +5,17 @@ use anyhow::{Context, Result};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
+/// Pasta padrão dos projetos criados pelas lições: `Documentos\Projetos Rust` do usuário.
+/// Fica fora da pasta da RRS (onde está o banco, com as chaves de API).
+pub fn pasta_de_projetos() -> PathBuf {
+    let documentos = std::env::var_os("USERPROFILE")
+        .or_else(|| std::env::var_os("HOME"))
+        .map(|h| PathBuf::from(h).join("Documents"))
+        .filter(|p| p.is_dir())
+        .unwrap_or_else(std::env::temp_dir);
+    documentos.join("Projetos Rust")
+}
+
 /// Uma lição prática guiada de Rust para iniciantes.
 #[derive(Debug, Clone)]
 pub struct Lesson {
@@ -1520,6 +1531,14 @@ cargo build --release
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pasta_de_projetos_fica_fora_da_pasta_da_rrs() {
+        let dir = pasta_de_projetos();
+        assert!(dir.ends_with("Projetos Rust"), "{dir:?}");
+        let exe_dir = std::env::current_exe().unwrap().parent().unwrap().to_path_buf();
+        assert!(!dir.starts_with(&exe_dir));
+    }
 
     #[test]
     fn todas_as_licoes_tem_id_titulo_e_codigo() {

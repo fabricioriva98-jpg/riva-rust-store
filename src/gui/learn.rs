@@ -160,7 +160,7 @@ impl StoreGui {
                     {
                         let stem = current_lesson.id.replace('_', "-");
                         let proj_name = format!("rrs-aprenda-{stem}");
-                        let base = crate::terminal_studio::default_projects_dir();
+                        let base = crate::learn::pasta_de_projetos();
                         match learn::generate_beginner_cargo_project(&base, &proj_name, &self.learn_code_input) {
                             Ok(p) => {
                                 self.status_msg = format!("✔ {} {}", self.tr("Projeto Cargo criado em:"), p.display());
