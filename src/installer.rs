@@ -93,6 +93,44 @@ impl Default for InstallOptions {
     }
 }
 
+/// Copia o `.exe` para o destino. Se o destino estiver aberto (a RRS instalada rodando), o Windows
+/// não deixa sobrescrever, mas deixa renomear: o antigo vira `*.exe.antigo` e o novo entra no lugar.
+/// O que estava aberto continua funcionando até ser fechado; `limpar_exes_antigos` tira o resto depois.
+pub fn copiar_exe_substituindo(origem: &Path, destino: &Path) -> std::io::Result<()> {
+    match std::fs::copy(origem, destino) {
+        Ok(_) => return Ok(()),
+        Err(e) if !destino.exists() => return Err(e),
+        Err(_) => {}
+    }
+    let mut antigo = destino.with_extension("exe.antigo");
+    if antigo.exists() && std::fs::remove_file(&antigo).is_err() {
+        // Um antigo de outra atualização ainda aberto: usa outro nome
+        let marca = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        antigo = destino.with_extension(format!("{marca}.exe.antigo"));
+    }
+    std::fs::rename(destino, &antigo)?;
+    if let Err(e) = std::fs::copy(origem, destino) {
+        let _ = std::fs::rename(&antigo, destino); // devolve o antigo para não deixar a instalação sem programa
+        return Err(e);
+    }
+    Ok(())
+}
+
+/// Tira os `*.exe.antigo` de instalações anteriores (os que ainda estiverem abertos ficam para a próxima).
+/// Só mexe na pasta de instalação e só em arquivos com esse final.
+pub fn limpar_exes_antigos(pasta: &Path) {
+    if let Ok(lista) = std::fs::read_dir(pasta) {
+        for e in lista.flatten() {
+            if e.file_name().to_string_lossy().ends_with(".exe.antigo") {
+                let _ = std::fs::remove_file(e.path());
+            }
+        }
+    }
+}
+
 /// Executa a instalação completa do aplicativo no Windows:
 /// 1. Cria a pasta de destino
 /// 2. Copia o executável atual como `RRS - Riva Rust Store.exe` e `rrs.exe`
@@ -111,17 +149,15 @@ pub fn perform_install(opts: &InstallOptions) -> Result<PathBuf> {
     let target_gui_exe = opts.install_dir.join(MAIN_EXE);
     let target_cli_exe = opts.install_dir.join("rrs.exe");
 
+    limpar_exes_antigos(&opts.install_dir);
     // Se não estivermos rodando de dentro do próprio arquivo de destino, copia o binário
     if !same_file_path(&current_exe, &target_gui_exe) {
-        std::fs::copy(&current_exe, &target_gui_exe).with_context(|| {
-            format!(
-                "Falha ao copiar executável para {}",
-                target_gui_exe.display()
-            )
+        copiar_exe_substituindo(&current_exe, &target_gui_exe).with_context(|| {
+            format!("Falha ao copiar executável para {}", target_gui_exe.display())
         })?;
     }
     if !same_file_path(&current_exe, &target_cli_exe) {
-        let _ = std::fs::copy(&current_exe, &target_cli_exe);
+        let _ = copiar_exe_substituindo(&current_exe, &target_cli_exe);
     }
     write_install_marker(&opts.install_dir)?;
 
@@ -470,9 +506,10 @@ impl eframe::App for InstallerWizard {
                                         .color(Color32::WHITE),
                                 );
                                 ui.label(
-                                    RichText::new(
-                                        "Loja Verificada de Apps e Jogos do GitHub (48 títulos) + Tradutor C/C++ ➔ Rust",
-                                    )
+                                    RichText::new(format!(
+                                        "Loja de Apps e Jogos do GitHub ({} títulos) + Estúdio Rust + Tradutor C/C++ ➔ Rust",
+                                        crate::db::EMBEDDED_CATALOG.matches("\"full_name\"").count()
+                                    ))
                                     .size(12.5)
                                     .color(Color32::from_rgb(165, 185, 220)),
                                 );
@@ -578,7 +615,7 @@ impl eframe::App for InstallerWizard {
                                 }
                             }
                             Err(e) => {
-                                self.status_msg = Some((format!("✘ Erro na instalação: {e}"), false));
+                                self.status_msg = Some((format!("✘ Erro na instalação: {e:#}"), false));
                             }
                         }
                     }
@@ -688,6 +725,37 @@ impl eframe::App for InstallerWizard {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Erro do Fabricio em 01/12/2026: com a RRS instalada aberta, o instalador falhava ao copiar o .exe.
+    #[cfg(windows)]
+    #[test]
+    fn instala_por_cima_de_exe_aberto() {
+        let d = std::env::temp_dir().join(format!("rrs-inst-aberto-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let origem = d.join("novo.exe");
+        let destino = d.join("RRS - Riva Rust Store.exe");
+        // Um .exe de verdade (cópia de um programa do Windows) aberto e rodando no destino
+        let sistema = std::path::PathBuf::from(std::env::var("WINDIR").unwrap()).join("System32").join("sort.exe");
+        std::fs::copy(&sistema, &destino).unwrap();
+        std::fs::write(&origem, b"versao nova").unwrap();
+        let mut aberto = std::process::Command::new(&destino)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        assert!(std::fs::copy(&origem, &destino).is_err(), "o Windows deveria travar o .exe aberto");
+
+        copiar_exe_substituindo(&origem, &destino).unwrap();
+        assert_eq!(std::fs::read(&destino).unwrap(), b"versao nova");
+        assert!(d.join("RRS - Riva Rust Store.exe.antigo").exists());
+
+        let _ = aberto.kill();
+        let _ = aberto.wait();
+        limpar_exes_antigos(&d);
+        assert!(!d.join("RRS - Riva Rust Store.exe.antigo").exists());
+        let _ = std::fs::remove_dir_all(&d);
+    }
 
     fn temp_dir(tag: &str) -> PathBuf {
         let nanos = std::time::SystemTime::now()
