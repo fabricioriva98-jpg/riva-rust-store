@@ -43,7 +43,7 @@ impl StoreGui {
             if ui
                 .selectable_label(
                     self.rust_lib_active_tab == 0,
-                    RichText::new(self.tr("📚 Módulos & Crates (80+)")).strong().size(13.5),
+                    RichText::new(format!("{} ({})", self.tr("📚 Módulos & Crates"), RUST_LIBS.len())).strong().size(13.5),
                 )
                 .clicked()
             {
@@ -110,6 +110,11 @@ impl StoreGui {
                         ("Memória & Tipos", "memória"),
                         ("Bancos de Dados", "banco"),
                         ("Jogos & Gráficos", "jogos"),
+                        ("Texto", "texto"),
+                        ("Traits & Genéricos", "traits"),
+                        ("Segurança", "segurança"),
+                        ("Ciência de Dados", "ciência"),
+                        ("Interfaces & Terminal", "interfaces"),
                         ("Ecossistema Crates", "crates"),
                     ];
 
@@ -281,6 +286,13 @@ impl StoreGui {
                                     ui.label(RichText::new(self.tr("💻 Exemplo de Código Interativo:")).strong().size(13.5).color(Color32::WHITE));
 
                                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                        if ui
+                                            .button(self.tr("🦀 Abrir no Estúdio"))
+                                            .on_hover_text(self.tr("Abre o exemplo no Estúdio Rust para editar, conferir a sintaxe e salvar num projeto."))
+                                            .clicked()
+                                        {
+                                            self.abrir_no_estudio(current_lib.example_code);
+                                        }
                                         if ui
                                             .add(egui::Button::new(RichText::new(self.tr("▶ Testar no Editor")).strong()))
                                             .on_hover_text(self.tr("Carrega este código no Estúdio de Aprendizado e compila na hora."))

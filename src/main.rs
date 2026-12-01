@@ -2,6 +2,7 @@
 
 mod db;
 mod downloader;
+mod estudio;
 mod ferramentas;
 mod autoupdate;
 mod attestation;

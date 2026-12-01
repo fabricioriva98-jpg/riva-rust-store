@@ -17,6 +17,7 @@ mod learn;
 mod phase3;
 mod settings;
 mod social;
+mod estudio;
 mod rust_lib;
 
 /// Etapas do login com o GitHub (código no navegador ou token pessoal).
@@ -44,6 +45,7 @@ enum NavSection {
     CppToRust,
     LearnRust,
     RustLib,
+    Estudio,
 }
 
 #[derive(PartialEq, Clone, Copy)]
@@ -155,6 +157,12 @@ enum BgEvent {
     },
     CommunityThread(Result<crate::community::DiscussionThread, String>),
     LearnRunFinished(crate::learn::RunResult),
+    /// Versão do crates.io para pôr no Cargo.toml do Estúdio.
+    EstudioVersaoCrate {
+        cargo_toml: PathBuf,
+        nome: String,
+        resultado: Result<String, String>,
+    },
     Error(String),
 }
 
@@ -345,6 +353,8 @@ pub struct StoreGui {
 
     /// Botão Parar das lições
     learn_cancel: Arc<std::sync::atomic::AtomicBool>,
+    /// Estúdio Rust (tudo dentro da RRS: arquivos, editor, sintaxe, projeto, dependências, calculadora)
+    estudio: estudio::EstadoEstudio,
 
     // Temas e Aparência
     theme: crate::theme::AppTheme,
@@ -520,6 +530,7 @@ impl StoreGui {
             rust_lib_category_filter: "todas".to_string(),
             rust_lib_active_tab: 0,
             learn_cancel: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            estudio: estudio::EstadoEstudio::default(),
             theme,
             accent_color,
             downloads: downloader::DownloadManager::default(),
@@ -769,7 +780,7 @@ impl StoreGui {
                             true
                         }
                     }
-                    NavSection::CppToRust | NavSection::LearnRust | NavSection::RustLib => true,
+                    NavSection::CppToRust | NavSection::LearnRust | NavSection::RustLib | NavSection::Estudio => true,
                 };
                 section_ok && self.matches_global_filters(a)
             })
@@ -979,6 +990,9 @@ impl StoreGui {
                     self.busy_task = None;
                     self.learn_is_running = false;
                     self.learn_output = Some(res);
+                }
+                BgEvent::EstudioVersaoCrate { cargo_toml, nome, resultado } => {
+                    self.estudio_versao_recebida(cargo_toml, nome, resultado);
                 }
                 BgEvent::CrateResolved(res) => {
                     self.busy_task = None;
@@ -1621,6 +1635,12 @@ impl eframe::App for StoreGui {
                     NavSection::RustLib,
                     &tr(self.lang, "📚  Biblioteca Rust (std & Crates)"),
                 );
+                nav_button(
+                    ui,
+                    &mut self.section,
+                    NavSection::Estudio,
+                    &tr(self.lang, "🦀  Estúdio Rust"),
+                );
 
                 ui.add_space(14.0);
                 ui.separator();
@@ -1858,6 +1878,7 @@ impl eframe::App for StoreGui {
             NavSection::CppToRust
                 | NavSection::LearnRust
                 | NavSection::RustLib
+                | NavSection::Estudio
                 | NavSection::Settings
         ) {
             let selected_app = self
@@ -1902,6 +1923,10 @@ impl eframe::App for StoreGui {
                 }
                 if self.section == NavSection::RustLib {
                     self.render_rust_lib_browser(ui);
+                    return;
+                }
+                if self.section == NavSection::Estudio {
+                    self.render_estudio(ui);
                     return;
                 }
                 egui::ScrollArea::vertical().show(ui, |ui| {
@@ -2213,6 +2238,7 @@ impl StoreGui {
             NavSection::CppToRust => ("🦀 Tradutor C/C++ ➔ Rust", ""),
             NavSection::LearnRust => ("📖 Aprender & Programar em Rust", ""),
             NavSection::RustLib => ("📚  Biblioteca Rust (std & Crates)", ""),
+            NavSection::Estudio => ("🦀  Estúdio Rust", ""),
         };
 
         ui.label(RichText::new(tr(self.lang, title)).size(20.0).strong().color(Color32::WHITE));
@@ -4166,6 +4192,8 @@ mod tests {
             include_str!("downloader.rs"),
             include_str!("translator.rs"),
             include_str!("gui/learn.rs"),
+            include_str!("gui/estudio.rs"),
+            include_str!("estudio.rs"),
         ] {
             used.extend(string_literal_chars(src));
         }

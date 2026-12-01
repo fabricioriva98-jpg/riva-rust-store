@@ -19,7 +19,18 @@ pub fn repository_from_json(v: &serde_json::Value) -> Option<String> {
     crate::forge::RepoRef::parse(url).map(|r| r.full_name())
 }
 
-pub async fn crate_repository(name: &str) -> Result<String> {
+/// Versão estável mais nova (`max_stable_version`, ou `max_version` se só houver pré-release).
+pub fn versao_do_json(v: &serde_json::Value) -> Option<String> {
+    let c = &v["crate"];
+    c["max_stable_version"]
+        .as_str()
+        .or_else(|| c["max_version"].as_str())
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+}
+
+/// Dados do crate em `/api/v1/crates/<nome>`.
+async fn dados_do_crate(name: &str) -> Result<serde_json::Value> {
     let name = name.trim();
     if !is_valid_crate_name(name) {
         bail!("nome de crate inválido: {name}");
@@ -41,8 +52,18 @@ pub async fn crate_repository(name: &str) -> Result<String> {
     if !resp.status().is_success() {
         bail!("crates.io respondeu HTTP {}", resp.status());
     }
-    let v: serde_json::Value = resp.json().await?;
-    repository_from_json(&v).ok_or_else(|| anyhow!("o crate '{name}' não informa um repositório reconhecido (GitHub, Codeberg ou GitLab)"))
+    Ok(resp.json().await?)
+}
+
+pub async fn crate_repository(name: &str) -> Result<String> {
+    let v = dados_do_crate(name).await?;
+    repository_from_json(&v).ok_or_else(|| anyhow!("o crate '{}' não informa um repositório reconhecido (GitHub, Codeberg ou GitLab)", name.trim()))
+}
+
+/// Versão a pôr no `Cargo.toml` (Estúdio Rust › Dependências).
+pub async fn versao_estavel(name: &str) -> Result<String> {
+    let v = dados_do_crate(name).await?;
+    versao_do_json(&v).ok_or_else(|| anyhow!("o crates.io não informou a versão de '{}'", name.trim()))
 }
 
 /// Destino do executável na pasta `bin\` da RRS.
