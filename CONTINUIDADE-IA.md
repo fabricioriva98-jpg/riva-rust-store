@@ -94,7 +94,16 @@ Linha de comando útil: `search`, `show dono/repo`, `verify dono/repo`, `downloa
 - Funcionalidade nova = teste novo. Rode `cargo test` e `cargo clippy --all-targets` antes de declarar pronto.
 - Interface: confira na tela com o banco separado (seção 3) e descreva o que viu.
 
-## 6. Estado em 22/11/2026
+## 6. Estado em 01/12/2026
+
+**Rodada do Claude em 01/12/2026: reputação honesta, catálogo sem link quebrado, idade mínima da atualização** (commit `24736d2`). Pedido do Fabricio: "analise pesquise e faça melhorias no projeto RAS e RRS".
+- **R1 resolvido (regra 7).** A nota por metadados (idade, atividade, estrelas, licença, releases) agora se chama **reputação**: `verify.rs` gera "🟢 BOA REPUTAÇÃO" (antes "CONFIÁVEL"), o selo diz "Boa reputação" (antes "Verificado") e o painel de auditoria explica que a nota não é antivírus nem auditoria do código. No `catalog.json`, 169 rótulos trocados e 36 notas escritas à mão "Repositório verificado e oficial" retiradas. A CLI mostra "Reputação: N/100".
+- **Links do catálogo.** Conferidos com `HEAD` em 01/12: 26 davam 404 e 2 não tinham asset. 10 apps ganharam os assets reais da última release, com `digest` do GitHub (ComfyUI, text-generation-webui, zellij, atuin, eza, navi, presenterm, rizin, erdtree, ares). Os outros 18 ficaram com `assets: []` e a nota "⚪ A release do GitHub não traz instalador: baixe pela página oficial do projeto." (sem botão que dê 404).
+- **R2 resolvido em parte.** A sincronização automática só atualiza as releases dos apps do catálogo (mantém os links válidos); a descoberta de apps novos (`topic:rust stars:>1000`) só roda quando o usuário pede, e o app achado recebe o resumo "Descoberto pela sincronização com o GitHub; ainda não revisado."
+- **Idade mínima da atualização** (ideia do Obtainium v1.6.13): Configurações › Atualização, "Esperar uma versão nova completar: na hora / 1 / 3 / 7 dias" (`settings.idade_minima_atualizacao_dias`). `App::has_update` só oferece a atualização quando `released_at` tem essa idade (`db::release_madura_em`, teste `idade_minima_segura_release_recente`).
+- Testes: `cargo test` 140/140; `cargo clippy --all-targets` 0 avisos. Exes da raiz trocados (anteriores em `Obsoleto\gitstore-exe-antes-reputacao-01.12.26\`; código anterior em `Obsoleto\gitstore-src-antes-reputacao-01.12.26\`).
+
+## 6a. Estado em 22/11/2026
 
 **Rodada do Claude em 21-22/11/2026: terminal completo e ferramentas portáteis.** O Fabricio pediu que a RRS tivesse terminal próprio, com as ferramentas já dentro, sem abrir o terminal do Windows.
 - `src/ferramentas.rs`: Rust (rustup + stable **GNU**, perfil minimal, clippy e rustfmt; não precisa de Visual Studio) e Git (MinGit) em `%LOCALAPPDATA%\RRS-Ferramentas` (`RRS_FERRAMENTAS` troca o local). Download só roda/extrai com SHA-256 conferido (`rustup-init.exe.sha256` oficial; `digest` do GitHub para o MinGit). Ao abrir, `main` chama `ferramentas::aplicar_no_processo()`: PATH, `RUSTUP_HOME` e `CARGO_HOME` só do processo da RRS (o do Windows não muda) e tira `RUSTUP_TOOLCHAIN` (senão um `cargo run` com `...-msvc` fazia o rustup baixar outra toolchain inteira; teste `rust_portatil_ignora_toolchain_fixada_por_quem_abriu`).
