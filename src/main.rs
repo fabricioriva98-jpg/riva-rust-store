@@ -1,6 +1,7 @@
 mod db;
 mod downloader;
 mod ferramentas;
+mod shell_rrs;
 mod autoupdate;
 mod attestation;
 mod brand;

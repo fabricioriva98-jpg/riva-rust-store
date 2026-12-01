@@ -144,7 +144,7 @@ fn read_capped_into(mut r: impl Read, max: usize, buf: &Mutex<(Vec<u8>, bool)>) 
 }
 
 /// Encerra o processo e os filhos dele (`cargo run` abre o programa compilado; o terminal abre o comando).
-fn kill_tree(child: &mut Child) {
+pub(crate) fn kill_tree(child: &mut Child) {
     #[cfg(target_os = "windows")]
     {
         let _ = Command::new("taskkill")

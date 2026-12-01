@@ -1,12 +1,14 @@
-//! Aba "Terminal Completo" (PowerShell de verdade num pseudoterminal, via `egui_term`, MIT)
-//! e aba "Ferramentas" (Rust e Git portáteis da RRS).
+//! Aba "Terminal da RRS": interpretador próprio (`shell_rrs`, sem PowerShell nem cmd). O
+//! PowerShell num pseudoterminal (`egui_term`, MIT) fica só como opção, aberto se o usuário pedir.
+//! Aba "Ferramentas": Rust e Git portáteis da RRS.
 //!
 //! Regra de segurança: nenhum texto de catálogo, GitHub, IA ou rede é escrito no terminal.
-//! Só o que o usuário digita chega ao shell; a RRS só passa o comando fixo de abertura
-//! (`ferramentas::script_inicio_powershell`), feito de texto fixo e caminhos da própria RRS.
+//! Só o que o usuário digita e os atalhos fixos desta tela chegam ao interpretador; no PowerShell
+//! a RRS só passa o comando fixo de abertura (`ferramentas::script_inicio_powershell`).
 
 use super::{draw_pill, BgEvent, StoreGui};
 use crate::ferramentas::{self, Ferramenta};
+use crate::shell_rrs::{Shell, Tipo};
 use crate::terminal_studio;
 use eframe::egui::{self, Color32, CornerRadius, RichText, Stroke};
 use std::sync::Arc;
@@ -46,8 +48,194 @@ impl StoreGui {
         }
     }
 
-    /// Aba 3: terminal completo dentro da RRS.
+    /// Aba 3: terminal da RRS (interpretador próprio) ou, se o usuário escolher, o PowerShell.
     pub(super) fn render_terminal_completo(&mut self, ui: &mut egui::Ui) {
+        if self.terminal_modo_powershell {
+            self.render_powershell(ui);
+        } else {
+            self.render_terminal_rrs(ui);
+        }
+    }
+
+    fn render_terminal_rrs(&mut self, ui: &mut egui::Ui) {
+        let mut sh = self.shell_rrs.take().unwrap_or_else(|| Shell::new(self.terminal_working_dir.clone()));
+        sh.atualizar();
+        if sh.rodando() {
+            ui.ctx().request_repaint_after(std::time::Duration::from_millis(100));
+        }
+        let p = self.palette();
+
+        ui.horizontal_wrapped(|ui| {
+            ui.label(RichText::new(self.tr("🖥 Terminal da RRS")).strong().color(Color32::WHITE));
+            draw_pill(ui, &format!("📁 {}", sh.cwd.display()), Color32::from_rgb(45, 55, 80));
+            if sh.rodando() {
+                if ui.button(self.tr("⛔ Parar")).clicked() {
+                    sh.parar();
+                }
+                if ui
+                    .small_button(self.tr("Fim da entrada"))
+                    .on_hover_text(self.tr("Avisa ao programa que não vai chegar mais texto (como Ctrl+Z no Windows)"))
+                    .clicked()
+                {
+                    sh.fechar_entrada();
+                }
+            }
+            if ui.button(self.tr("🧹 Limpar")).clicked() {
+                sh.limpar();
+            }
+            if ui.button(self.tr("🧰 Ferramentas")).clicked() {
+                self.terminal_active_tab = 4;
+            }
+            if ui
+                .small_button(self.tr("PowerShell do Windows (opcional)"))
+                .on_hover_text(self.tr("Abre o PowerShell do computador aqui dentro, para quem precisar dele"))
+                .clicked()
+            {
+                self.terminal_modo_powershell = true;
+            }
+        });
+        ui.label(
+            RichText::new(self.tr(
+                "Terminal próprio da RRS: não usa PowerShell nem cmd. Comandos básicos (cd, ls, cat, mkdir, cp, mv) são da RRS; cargo, git e rustc rodam direto. Digite ajuda.",
+            ))
+            .size(12.0)
+            .color(p.text_secondary),
+        );
+        ui.add_space(4.0);
+
+        // Atalhos fixos (nunca texto vindo de fora).
+        ui.horizontal_wrapped(|ui| {
+            let atalhos = [
+                "cargo check",
+                "cargo build",
+                "cargo run",
+                "cargo test",
+                "cargo clippy",
+                "cargo fmt",
+                "git status",
+                "ls",
+                "ajuda",
+            ];
+            for cmd in atalhos {
+                let botao = egui::Button::new(RichText::new(cmd).monospace().size(11.5));
+                if ui.add_enabled(!sh.rodando(), botao).clicked() {
+                    sh.executar(cmd);
+                }
+            }
+        });
+        ui.add_space(4.0);
+
+        let altura = (ui.available_height() - 44.0).max(160.0);
+        egui::Frame::NONE
+            .fill(Color32::from_rgb(12, 14, 20))
+            .stroke(Stroke::new(1.0_f32, Color32::from_rgb(36, 48, 70)))
+            .corner_radius(CornerRadius::same(6))
+            .inner_margin(egui::Margin::same(8))
+            .show(ui, |ui| {
+                let linha_h = ui.text_style_height(&egui::TextStyle::Monospace);
+                egui::ScrollArea::both()
+                    .id_salt("saida_terminal_rrs")
+                    .auto_shrink([false, false])
+                    .stick_to_bottom(true)
+                    .max_height(altura)
+                    .show_rows(ui, linha_h, sh.linhas.len(), |ui, faixa| {
+                        for l in sh.linhas.range(faixa) {
+                            let cor = match l.tipo {
+                                Tipo::Comando => Color32::from_rgb(120, 200, 255),
+                                Tipo::Saida => Color32::from_rgb(215, 220, 230),
+                                Tipo::Erro => Color32::from_rgb(240, 125, 110),
+                                Tipo::Info => Color32::from_rgb(150, 165, 190),
+                            };
+                            ui.add(egui::Label::new(RichText::new(&l.texto).monospace().color(cor)).extend());
+                        }
+                    });
+            });
+
+        // Linha de comando: Enter roda, setas = histórico, Tab completa. Com programa rodando, vira entrada dele.
+        let id = egui::Id::new("entrada_terminal_rrs");
+        let tinha_foco = ui.memory(|m| m.has_focus(id));
+        let mut novo_texto = None;
+        if tinha_foco && !sh.rodando() {
+            let (cima, baixo, tab) = ui.input_mut(|i| {
+                (
+                    i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp),
+                    i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown),
+                    i.consume_key(egui::Modifiers::NONE, egui::Key::Tab),
+                )
+            });
+            let n = sh.historico.len();
+            if cima && n > 0 {
+                let i = self.shell_hist_idx.map(|i| i.saturating_sub(1)).unwrap_or(n - 1);
+                self.shell_hist_idx = Some(i);
+                novo_texto = Some(sh.historico[i].clone());
+            }
+            if baixo {
+                match self.shell_hist_idx {
+                    Some(i) if i + 1 < n => {
+                        self.shell_hist_idx = Some(i + 1);
+                        novo_texto = Some(sh.historico[i + 1].clone());
+                    }
+                    _ => {
+                        self.shell_hist_idx = None;
+                        novo_texto = Some(String::new());
+                    }
+                }
+            }
+            if tab {
+                novo_texto = sh.completar(&self.shell_entrada);
+            }
+        }
+        if let Some(t) = novo_texto {
+            self.shell_entrada = t;
+            let mut st = egui::text_edit::TextEditState::load(ui.ctx(), id).unwrap_or_default();
+            let fim = egui::text::CCursor::new(self.shell_entrada.chars().count());
+            st.cursor.set_char_range(Some(egui::text::CCursorRange::one(fim)));
+            st.store(ui.ctx(), id);
+        }
+
+        let mut enviar = false;
+        ui.horizontal(|ui| {
+            let prompt = match sh.programa() {
+                Some(prog) => format!("{prog} ⟵"),
+                None => format!("RRS {}>", sh.cwd.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()),
+            };
+            ui.label(RichText::new(prompt).monospace().strong().color(Color32::from_rgb(120, 200, 255)));
+            let dica = if sh.rodando() {
+                self.tr("texto para o programa que está rodando (Enter envia)")
+            } else {
+                self.tr("digite um comando e Enter (ajuda mostra a lista)")
+            };
+            let resp = ui.add(
+                egui::TextEdit::singleline(&mut self.shell_entrada)
+                    .id(id)
+                    .font(egui::TextStyle::Monospace)
+                    .hint_text(dica)
+                    .lock_focus(true)
+                    .desired_width(f32::INFINITY),
+            );
+            if resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                enviar = true;
+                resp.request_focus();
+            }
+        });
+        if enviar {
+            let linha = std::mem::take(&mut self.shell_entrada);
+            self.shell_hist_idx = None;
+            if sh.rodando() {
+                sh.enviar_entrada(&linha);
+            } else {
+                sh.executar(&linha);
+            }
+        }
+        if sh.cwd != self.terminal_working_dir {
+            self.terminal_working_dir = sh.cwd.clone();
+            self.terminal_dir_input = sh.cwd.to_string_lossy().to_string();
+        }
+        self.shell_rrs = Some(sh);
+    }
+
+    /// PowerShell do computador num pseudoterminal (opcional, só se o usuário pedir).
+    fn render_powershell(&mut self, ui: &mut egui::Ui) {
         while let Ok((id, ev)) = self.terminal_pty_rx.try_recv() {
             if id == self.terminal_pty_id && matches!(ev, egui_term::PtyEvent::Exit) {
                 self.terminal_pty_encerrado = true;
@@ -56,15 +244,11 @@ impl StoreGui {
 
         let p = self.palette();
         ui.horizontal_wrapped(|ui| {
-            ui.label(
-                RichText::new(self.tr("🖥 Terminal completo (PowerShell) dentro da RRS"))
-                    .strong()
-                    .color(Color32::WHITE),
-            );
-            draw_pill(ui, &format!("📁 {}", self.terminal_working_dir.display()), Color32::from_rgb(45, 55, 80));
-            if ui.button(self.tr("🧰 Ferramentas")).clicked() {
-                self.terminal_active_tab = 4;
+            if ui.button(self.tr("⬅ Voltar ao terminal da RRS")).clicked() {
+                self.terminal_modo_powershell = false;
             }
+            ui.label(RichText::new(self.tr("PowerShell do Windows (opcional)")).strong().color(Color32::WHITE));
+            draw_pill(ui, &format!("📁 {}", self.terminal_working_dir.display()), Color32::from_rgb(45, 55, 80));
         });
         ui.label(
             RichText::new(self.tr(

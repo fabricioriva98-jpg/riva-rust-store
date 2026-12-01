@@ -383,6 +383,12 @@ pub struct StoreGui {
     terminal_pty_rx: std::sync::mpsc::Receiver<(u64, egui_term::PtyEvent)>,
     terminal_pty_encerrado: bool,
     terminal_pty_erro: Option<String>,
+    /// Terminal próprio da RRS (interpretador em Rust, sem PowerShell); criado ao abrir a aba.
+    shell_rrs: Option<crate::shell_rrs::Shell>,
+    shell_entrada: String,
+    shell_hist_idx: Option<usize>,
+    /// Aba Terminal mostrando o PowerShell opcional em vez do terminal da RRS.
+    terminal_modo_powershell: bool,
     ferramentas_info: Option<crate::ferramentas::Situacao>,
     ferramentas_ocupado: bool,
     ferramentas_conferindo: bool,
@@ -589,6 +595,10 @@ impl StoreGui {
             terminal_pty_rx: pty_rx,
             terminal_pty_encerrado: false,
             terminal_pty_erro: None,
+            shell_rrs: None,
+            shell_entrada: String::new(),
+            shell_hist_idx: None,
+            terminal_modo_powershell: false,
             ferramentas_info: None,
             ferramentas_ocupado: false,
             ferramentas_conferindo: false,
@@ -4190,6 +4200,35 @@ mod tests {
     }
 
     #[test]
+    fn terminal_da_rrs_so_recebe_o_que_o_usuario_digita() {
+        // O terminal próprio roda programas: só o campo digitado e os atalhos fixos chegam a ele.
+        let tp = include_str!("gui/terminal_pty.rs");
+        let tp = &tp[..tp.find("#[cfg(").unwrap_or(tp.len())];
+        let chamadas: Vec<&str> = tp
+            .lines()
+            .map(str::trim)
+            .filter(|l| l.contains(".executar(") || l.contains(".enviar_entrada("))
+            .collect();
+        assert_eq!(chamadas, ["sh.executar(cmd);", "sh.enviar_entrada(&linha);", "sh.executar(&linha);"]);
+        assert!(tp.contains("let linha = std::mem::take(&mut self.shell_entrada);"));
+        assert!(tp.contains("let atalhos = [\n                \"cargo check\","), "atalhos devem ser literais");
+        // Ninguém mais na interface fala com o interpretador.
+        for (nome, src) in [
+            ("gui.rs", include_str!("gui.rs")),
+            ("gui/extras.rs", include_str!("gui/extras.rs")),
+            ("gui/learn.rs", include_str!("gui/learn.rs")),
+            ("gui/phase3.rs", include_str!("gui/phase3.rs")),
+            ("gui/rust_lib.rs", include_str!("gui/rust_lib.rs")),
+            ("gui/settings.rs", include_str!("gui/settings.rs")),
+            ("gui/social.rs", include_str!("gui/social.rs")),
+            ("gui/terminal_studio.rs", include_str!("gui/terminal_studio.rs")),
+        ] {
+            let code = &src[..src.find("#[cfg(test)]").unwrap_or(src.len())];
+            assert!(!code.contains("shell_rrs.as_mut()") && !code.contains("Shell::new("), "{nome} usa o interpretador");
+        }
+    }
+
+    #[test]
     fn tela_do_terminal_nao_detecta_ambiente_a_cada_quadro() {
         // A detecção roda em `spawn_dev_env_detection` (segundo plano); o desenho só lê o resultado guardado
         let src = include_str!("gui/terminal_studio.rs");
@@ -4367,6 +4406,7 @@ mod tests {
             include_str!("gui/learn.rs"),
             include_str!("gui/terminal_pty.rs"),
             include_str!("gui/terminal_studio.rs"),
+            include_str!("shell_rrs.rs"),
         ] {
             used.extend(string_literal_chars(src));
         }

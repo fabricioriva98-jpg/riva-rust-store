@@ -176,7 +176,7 @@ impl StoreGui {
                 (0, "💻 Editor & IDE"),
                 (1, "⚡ Console & Terminal"),
                 (2, "📦 Projetos & Ferramentas"),
-                (3, "🖥 Terminal Completo"),
+                (3, "🖥 Terminal da RRS"),
                 (4, "🧰 Ferramentas"),
             ];
             for (idx, label) in tabs {
@@ -201,8 +201,8 @@ impl StoreGui {
 
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui
-                    .button(self.tr("🖥 Terminal Completo"))
-                    .on_hover_text(self.tr("Abre o terminal completo dentro da RRS, na pasta de trabalho"))
+                    .button(self.tr("🖥 Terminal da RRS"))
+                    .on_hover_text(self.tr("Abre o terminal próprio da RRS, na pasta de trabalho"))
                     .clicked()
                 {
                     self.terminal_active_tab = 3;
@@ -848,8 +848,8 @@ impl StoreGui {
                                 }
                             }
                             if ui
-                                .button(self.tr("🖥 Terminal Completo"))
-                                .on_hover_text(self.tr("Abre o terminal completo dentro da RRS, na pasta de trabalho"))
+                                .button(self.tr("🖥 Terminal da RRS"))
+                                .on_hover_text(self.tr("Abre o terminal próprio da RRS, na pasta de trabalho"))
                                 .clicked()
                             {
                                 self.terminal_active_tab = 3;

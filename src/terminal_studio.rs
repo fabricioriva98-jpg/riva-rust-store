@@ -75,25 +75,12 @@ pub fn run_terminal_command(working_dir: &Path, raw_cmd: &str, cancel: &AtomicBo
 
     // Ferramentas de desenvolvimento (cargo, rustc, rustup, rustfmt, git, gh) são chamadas diretamente
     let is_direct_tool = ["cargo", "rustc", "rustup", "rustfmt", "git", "gh"].contains(&prog.to_lowercase().as_str());
-    let mut cmd = if is_direct_tool {
-        let mut c = Command::new(prog);
-        c.args(&parts[1..]);
-        c
-    } else {
-        #[cfg(target_os = "windows")]
-        {
-            let mut c = Command::new("powershell");
-            c.args(["-NoProfile", "-NonInteractive", "-Command", trimmed]);
-            c
-        }
-        #[cfg(not(target_os = "windows"))]
-        {
-            let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into());
-            let mut c = Command::new(shell);
-            c.args(["-c", trimmed]);
-            c
-        }
-    };
+    if !is_direct_tool {
+        // Sem PowerShell nem cmd: comandos próprios e programas pelo terminal da RRS.
+        return crate::shell_rrs::rodar_ate_o_fim(working_dir, trimmed, cancel);
+    }
+    let mut cmd = Command::new(prog);
+    cmd.args(&parts[1..]);
     cmd.current_dir(working_dir);
     finish(trimmed.to_string(), subprocess::run_limited(cmd, subprocess::TERMINAL, Some(cancel)), subprocess::TERMINAL)
 }
