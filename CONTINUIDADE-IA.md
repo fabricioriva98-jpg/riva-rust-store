@@ -94,7 +94,15 @@ Linha de comando útil: `search`, `show dono/repo`, `verify dono/repo`, `downloa
 - Funcionalidade nova = teste novo. Rode `cargo test` e `cargo clippy --all-targets` antes de declarar pronto.
 - Interface: confira na tela com o banco separado (seção 3) e descreva o que viu.
 
-## 6. Estado em 01/12/2026
+## 6. Estado em 05/12/2026
+
+**05/12/2026: pendências R2, B1, B6 e B8 da revisão de 25/10 resolvidas** (pedido do Fabricio: "Sim, fazer 1 a 4"; Claude Opus 5.5; cópia anterior em `F:\NAS\Obsoleto\gitstore-src-antes-melhorias-1a4-05.12.26`).
+- **R2**: sincronização diária **desligada de fábrica** (`db::auto_sync_ligada`: só com "true" gravado pelo usuário); a automática não regrava o `catalog.json`; apps com a tag `descoberta` (`db::TAG_DESCOBERTA`, `db::aguardando_revisao`) ficam só no banco local, para revisão, e `export_catalog` não os exporta. Teste `app_descoberto_sem_revisao_nao_vai_para_o_catalogo`.
+- **B1**: links do Livro conferidos um a um (44): 6 com 404 e 4 que só redirecionavam foram trocados pelos da edição atual (21 capítulos: 17 = async, 18 = OOP, 19 = padrões, 20 = avançados, 21 = projeto final). A tradução `rust-br` é de edição antiga: o capítulo 19 aponta para "more lifetimes" e o projeto final, sem tradução, abre em inglês. [Pendente] A lista ainda tem 20 capítulos (falta o 17, async) e a numeração 17–20 é da edição antiga.
+- **B6**: `egui_extras` só com `file`, `http` e `image` (sem SVG, GIF e WebP).
+- **B8**: `[profile.release]` com `strip`, `lto` e `codegen-units = 1`.
+
+## Estado em 01/12/2026
 
 **01/12/2026 (noite): Estúdio Rust, Biblioteca ampliada e catálogo revisado.** Pedido do Fabricio: voltar o que dá para fazer só dentro do app (sem terminal nem outro programa) e "melhorar drasticamente" a biblioteca, os exemplos e a biblioteca de aplicativos.
 - **Estúdio Rust** (menu Estúdio Rust › `NavSection::Estudio`; lógica em `src/estudio.rs`, tela em `src/gui/estudio.rs`): editor com cores (`egui_extras::syntax_highlighting`, Rust e TOML), conferência de sintaxe ao digitar com `syn` (linha/coluna, mensagens comuns em português; não confere tipos), arquivos do projeto (abrir, salvar com Ctrl+S, criar, renomear, duplicar; **nunca apaga nem sobrescreve**), projeto Cargo gravado sem o `cargo`, dependência do crates.io (`crates_io::versao_estavel` + `toml_edit`, mantém comentários), calculadora própria (`estudio::calcular`) e 14 modelos de código. A leitura da pasta só acontece em clique/ação, nunca a cada quadro. A Biblioteca ganhou o botão "🦀 Abrir no Estúdio". Dependências novas: `syn` (full), `proc-macro2` (span-locations), `toml_edit`.

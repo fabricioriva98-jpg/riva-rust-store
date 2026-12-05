@@ -111,8 +111,8 @@ pub const RUST_BOOK_CHAPTERS: &[RustBookChapter] = &[
         title: "Usando Structs para Dados Relacionados",
         summary: "Definindo e instanciando structs, structs clássicas, tuple structs e blocos de métodos impl.",
         topics: &["struct", "impl", "self", "associated functions", "derive(Debug)"],
-        web_url_en: "https://doc.rust-lang.org/book/ch05-00-using-structs-to-structure-related-data.html",
-        web_url_pt: "https://rust-br.github.io/rust-book-pt-br/ch05-00-using-structs-to-structure-related-data.html",
+        web_url_en: "https://doc.rust-lang.org/book/ch05-00-structs.html",
+        web_url_pt: "https://rust-br.github.io/rust-book-pt-br/ch05-00-structs.html",
     },
     RustBookChapter {
         number: 6,
@@ -128,7 +128,7 @@ pub const RUST_BOOK_CHAPTERS: &[RustBookChapter] = &[
         summary: "Sistema de módulos, caminhos absolutos e relativos, pub, use e separação em arquivos.",
         topics: &["packages", "crates", "mod", "pub", "use", "super"],
         web_url_en: "https://doc.rust-lang.org/book/ch07-00-managing-growing-projects-with-packages-crates-and-modules.html",
-        web_url_pt: "https://rust-br.github.io/rust-book-pt-br/ch07-00-managing-growing-projects-with-packages-crates-and-modules.html",
+        web_url_pt: "https://rust-br.github.io/rust-book-pt-br/ch07-00-modules.html",
     },
     RustBookChapter {
         number: 8,
@@ -207,7 +207,7 @@ pub const RUST_BOOK_CHAPTERS: &[RustBookChapter] = &[
         title: "Recursos de Orientação a Objetos em Rust",
         summary: "Encapsulamento, polimorfismo dinâmico com trait objects (dyn Trait) e implementação de State Pattern.",
         topics: &["OOP in Rust", "dyn Trait", "dispatch dynamic vs static", "state pattern"],
-        web_url_en: "https://doc.rust-lang.org/book/ch17-00-oop.html",
+        web_url_en: "https://doc.rust-lang.org/book/ch18-00-oop.html",
         web_url_pt: "https://rust-br.github.io/rust-book-pt-br/ch17-00-oop.html",
     },
     RustBookChapter {
@@ -215,7 +215,7 @@ pub const RUST_BOOK_CHAPTERS: &[RustBookChapter] = &[
         title: "Padrões e Matching",
         summary: "Onde padrões podem ser usados (match, if let, while let, for), padrões refutáveis e guards.",
         topics: &["pattern syntax", "destructuring", "guards @", "refutable patterns"],
-        web_url_en: "https://doc.rust-lang.org/book/ch18-00-patterns.html",
+        web_url_en: "https://doc.rust-lang.org/book/ch19-00-patterns.html",
         web_url_pt: "https://rust-br.github.io/rust-book-pt-br/ch18-00-patterns.html",
     },
     RustBookChapter {
@@ -223,16 +223,16 @@ pub const RUST_BOOK_CHAPTERS: &[RustBookChapter] = &[
         title: "Recursos Avançados",
         summary: "Unsafe Rust, traits avançadas, tipos avançados, ponteiros brutos e macros declarativas/procedurais.",
         topics: &["unsafe", "raw pointers", "advanced traits", "macros", "procedural macros"],
-        web_url_en: "https://doc.rust-lang.org/book/ch19-00-advanced-features.html",
-        web_url_pt: "https://rust-br.github.io/rust-book-pt-br/ch19-00-advanced-features.html",
+        web_url_en: "https://doc.rust-lang.org/book/ch20-00-advanced-features.html",
+        web_url_pt: "https://rust-br.github.io/rust-book-pt-br/ch19-00-more-lifetimes.html",
     },
     RustBookChapter {
         number: 20,
         title: "Projeto Final: Servidor Web Multithreaded",
         summary: "Projeto final: TCP listener, parsing de requisições HTTP e criação de um ThreadPool com canais.",
         topics: &["std::net::TcpListener", "HTTP parsing", "ThreadPool", "graceful shutdown"],
-        web_url_en: "https://doc.rust-lang.org/book/ch20-00-final-project-a-multithreaded-web-server.html",
-        web_url_pt: "https://rust-br.github.io/rust-book-pt-br/ch20-00-final-project-a-multithreaded-web-server.html",
+        web_url_en: "https://doc.rust-lang.org/book/ch21-00-final-project-a-web-server.html",
+        web_url_pt: "https://doc.rust-lang.org/book/ch21-00-final-project-a-web-server.html",
     },
 ];
 
@@ -4934,7 +4934,7 @@ fn main() {
 "#,
         is_std: true,
         cargo_dep: None,
-        docs_url: "https://doc.rust-lang.org/book/ch19-06-macros.html",
+        docs_url: "https://doc.rust-lang.org/book/ch20-05-macros.html",
     },
     RustLibItem {
         id: "std_hash",

@@ -391,7 +391,8 @@ impl StoreGui {
         let mut vt_key_input = std::env::var("VIRUSTOTAL_API_KEY").unwrap_or_default();
         let mut catalog_url = String::new();
         let mut catalog_due = false;
-        let mut auto_sync_daily = true;
+        // Desligada de fábrica (pendência R2 da revisão de 25/10): só sincroniza sozinha se o usuário ligar.
+        let mut auto_sync_daily = false;
         let mut include_prerelease = false;
         let mut last_daily_sync: Option<chrono::DateTime<chrono::Utc>> = None;
         let mut daily_sync_due = false;
@@ -436,7 +437,7 @@ impl StoreGui {
                     vt_key_input = k;
                 }
             }
-            auto_sync_daily = db::get_setting(&conn, db::SETTING_AUTO_SYNC_DAILY).as_deref() != Some("false");
+            auto_sync_daily = db::auto_sync_ligada(&conn);
             include_prerelease = db::get_setting(&conn, db::SETTING_INCLUDE_PRERELEASE).as_deref() == Some("true");
             db::carregar_idade_minima(&conn);
             last_daily_sync = db::get_setting(&conn, db::SETTING_LAST_DAILY_SYNC)
@@ -672,7 +673,7 @@ impl StoreGui {
             if let Ok(w) = db::wishlist(&conn) {
                 self.wishlist = w;
             }
-            self.auto_sync_daily = db::get_setting(&conn, db::SETTING_AUTO_SYNC_DAILY).as_deref() != Some("false");
+            self.auto_sync_daily = db::auto_sync_ligada(&conn);
             self.include_prerelease = db::get_setting(&conn, db::SETTING_INCLUDE_PRERELEASE).as_deref() == Some("true");
             db::carregar_idade_minima(&conn);
             self.last_daily_sync = db::get_setting(&conn, db::SETTING_LAST_DAILY_SYNC)
@@ -1249,7 +1250,8 @@ impl StoreGui {
     /// Sincronização diária automática ou sob demanda com o GitHub:
     /// - Atualiza releases dos apps instalados e dos apps populares da loja.
     /// - Descobre novos projetos em Rust com binários disponíveis (`topic:rust stars:>1000`).
-    /// - Registra o timestamp em `last_daily_sync` e exporta o `catalog.json` atualizado.
+    /// - Registra o timestamp em `last_daily_sync`; só a sincronização manual regrava o `catalog.json`
+    ///   (e nunca com os apps descobertos ainda sem revisão: ver `db::export_catalog`).
     pub(super) fn spawn_github_sync(&mut self, manual: bool) {
         if self.busy_task.is_some() {
             return;
@@ -1374,7 +1376,11 @@ impl StoreGui {
                 }
 
                 let _ = db::record_daily_sync(&conn);
-                let _ = db::export_catalog(&conn, &catalog_path);
+                // A sincronização automática só atualiza o banco local; o `catalog.json` (que vai
+                // embutido no .exe) só é regravado quando o usuário pede.
+                if manual {
+                    let _ = db::export_catalog(&conn, &catalog_path);
+                }
                 Ok((updated_releases, discovered_new))
             }
             .await;

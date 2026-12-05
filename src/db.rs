@@ -513,13 +513,14 @@ pub fn release_madura_em(released_at: &str, min_dias: u32, agora: chrono::DateTi
     }
 }
 
+/// Sincronização diária automática: desligada de fábrica; só vale com "true" (ou "1") gravado pelo usuário.
+pub fn auto_sync_ligada(conn: &Connection) -> bool {
+    matches!(get_setting(conn, SETTING_AUTO_SYNC_DAILY).as_deref(), Some("true") | Some("1"))
+}
+
 /// Verifica se a sincronização diária com o GitHub deve ser executada (intervalo >= 24h ou nunca executada, e configuração ativa).
 pub fn should_run_daily_sync(conn: &Connection) -> bool {
-    let enabled = get_setting(conn, SETTING_AUTO_SYNC_DAILY)
-        .as_deref()
-        .map(|v| v != "false" && v != "0")
-        .unwrap_or(true);
-    if !enabled {
+    if !auto_sync_ligada(conn) {
         return false;
     }
     match get_setting(conn, SETTING_LAST_DAILY_SYNC) {
@@ -790,9 +791,24 @@ pub fn remove_from_wishlist(conn: &Connection, full_name: &str) -> Result<()> {
 }
 
 /// Exporta todo o catálogo para `catalog.json` (formatado para versionamento e curadoria semanal).
+/// Marca dos apps achados pela sincronização com o GitHub e ainda sem curadoria. Eles ficam só no
+/// banco local (para revisar) e não entram no `catalog.json`.
+pub const TAG_DESCOBERTA: &str = "descoberta";
+
+/// `true` se o app veio da descoberta automática e ainda não foi revisado.
+pub fn aguardando_revisao(app: &App) -> bool {
+    app.tags
+        .as_deref()
+        .is_some_and(|t| t.split(',').any(|tag| tag.trim().eq_ignore_ascii_case(TAG_DESCOBERTA)))
+}
+
 pub fn export_catalog(conn: &Connection, path: &Path) -> Result<usize> {
     let apps = list_all(conn)?;
-    let entries: Vec<CatalogEntry> = apps.iter().map(|a| a.to_catalog_entry()).collect();
+    let entries: Vec<CatalogEntry> = apps
+        .iter()
+        .filter(|a| !aguardando_revisao(a))
+        .map(|a| a.to_catalog_entry())
+        .collect();
     let json = serde_json::to_string_pretty(&entries)?;
     std::fs::write(path, json)
         .with_context(|| format!("falha ao salvar catálogo em {}", path.display()))?;
@@ -1077,10 +1093,31 @@ mod tests {
     }
 
     #[test]
+    fn app_descoberto_sem_revisao_nao_vai_para_o_catalogo() {
+        let c = mem();
+        import_catalog_str(&c, EMBEDDED_CATALOG, "teste").unwrap();
+        let total = list_all(&c).unwrap().len();
+        let mut app = list_all(&c).unwrap().remove(0);
+        assert!(!aguardando_revisao(&app));
+        app.tags = Some(format!("rust, {}", TAG_DESCOBERTA.to_uppercase()));
+        assert!(aguardando_revisao(&app));
+        upsert(&c, &app).unwrap();
+
+        let dir = temp_dir("export-descoberta");
+        let arq = dir.join("catalog.json");
+        assert_eq!(export_catalog(&c, &arq).unwrap(), total - 1);
+        let texto = std::fs::read_to_string(&arq).unwrap();
+        assert!(!texto.contains(&format!("\"{}\"", app.full_name)));
+        // O app continua no banco local, para revisão
+        assert!(get(&c, &app.full_name).unwrap().is_some());
+    }
+
+    #[test]
     fn sincronizacao_diaria_deve_respeitar_tempo_e_toggle() {
         let c = mem();
-        // Inicialmente sem registro de sync: deve executar
-        assert!(should_run_daily_sync(&c));
+        // De fábrica a sincronização automática vem desligada
+        assert!(!auto_sync_ligada(&c));
+        assert!(!should_run_daily_sync(&c));
 
         // Desativado pelo usuário: não deve executar
         set_setting(&c, SETTING_AUTO_SYNC_DAILY, "false").unwrap();
