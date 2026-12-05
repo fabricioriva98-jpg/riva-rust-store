@@ -22,6 +22,13 @@ pub enum LibCategory {
 }
 
 impl LibCategory {
+    /// Todas as categorias, na ordem do enum (usada pelos testes de tradução).
+    #[cfg(test)]
+    pub fn all() -> [LibCategory; 14] {
+        use LibCategory::*;
+        [Collections, SyncConcurrency, FsIo, Net, SystemOs, MemoryTypes, Ecosystem, GameDev, Database, Text, Traits, Security, Data, Gui]
+    }
+
     pub fn label(self) -> &'static str {
         match self {
             LibCategory::Collections => "Coleções (std::collections)",
@@ -67,6 +74,38 @@ pub struct RustBookChapter {
     pub topics: &'static [&'static str],
     pub web_url_en: &'static str,
     pub web_url_pt: &'static str,
+}
+
+impl RustLibItem {
+    fn en(&self, lang: crate::i18n::Lang) -> Option<&'static crate::conteudo_en::LibEn> {
+        if lang == crate::i18n::Lang::En {
+            crate::conteudo_en::lib(self.id)
+        } else {
+            None
+        }
+    }
+    pub fn summary_in(&self, lang: crate::i18n::Lang) -> &'static str {
+        self.en(lang).map_or(self.summary, |e| e.summary)
+    }
+    pub fn description_in(&self, lang: crate::i18n::Lang) -> &'static str {
+        self.en(lang).map_or(self.description, |e| e.description)
+    }
+}
+
+impl RustBookChapter {
+    fn en(&self, lang: crate::i18n::Lang) -> Option<(&'static str, &'static str)> {
+        if lang == crate::i18n::Lang::En {
+            crate::conteudo_en::capitulo(self.number)
+        } else {
+            None
+        }
+    }
+    pub fn title_in(&self, lang: crate::i18n::Lang) -> &'static str {
+        self.en(lang).map_or(self.title, |e| e.0)
+    }
+    pub fn summary_in(&self, lang: crate::i18n::Lang) -> &'static str {
+        self.en(lang).map_or(self.summary, |e| e.1)
+    }
 }
 
 pub const RUST_BOOK_PDF_URL: &str = "https://doc.rust-lang.org/stable/book/print.html";
@@ -204,6 +243,14 @@ pub const RUST_BOOK_CHAPTERS: &[RustBookChapter] = &[
     },
     RustBookChapter {
         number: 17,
+        title: "Fundamentos de Programação Assíncrona: Async, Await, Futures e Streams",
+        summary: "Futures, async/await, executar tarefas concorrentes, streams e como async se compara às threads.",
+        topics: &["async fn", ".await", "Future", "Stream", "join!", "runtime"],
+        web_url_en: "https://doc.rust-lang.org/book/ch17-00-async-await.html",
+        web_url_pt: "https://doc.rust-lang.org/book/ch17-00-async-await.html",
+    },
+    RustBookChapter {
+        number: 18,
         title: "Recursos de Orientação a Objetos em Rust",
         summary: "Encapsulamento, polimorfismo dinâmico com trait objects (dyn Trait) e implementação de State Pattern.",
         topics: &["OOP in Rust", "dyn Trait", "dispatch dynamic vs static", "state pattern"],
@@ -211,7 +258,7 @@ pub const RUST_BOOK_CHAPTERS: &[RustBookChapter] = &[
         web_url_pt: "https://rust-br.github.io/rust-book-pt-br/ch17-00-oop.html",
     },
     RustBookChapter {
-        number: 18,
+        number: 19,
         title: "Padrões e Matching",
         summary: "Onde padrões podem ser usados (match, if let, while let, for), padrões refutáveis e guards.",
         topics: &["pattern syntax", "destructuring", "guards @", "refutable patterns"],
@@ -219,7 +266,7 @@ pub const RUST_BOOK_CHAPTERS: &[RustBookChapter] = &[
         web_url_pt: "https://rust-br.github.io/rust-book-pt-br/ch18-00-patterns.html",
     },
     RustBookChapter {
-        number: 19,
+        number: 20,
         title: "Recursos Avançados",
         summary: "Unsafe Rust, traits avançadas, tipos avançados, ponteiros brutos e macros declarativas/procedurais.",
         topics: &["unsafe", "raw pointers", "advanced traits", "macros", "procedural macros"],
@@ -227,7 +274,7 @@ pub const RUST_BOOK_CHAPTERS: &[RustBookChapter] = &[
         web_url_pt: "https://rust-br.github.io/rust-book-pt-br/ch19-00-more-lifetimes.html",
     },
     RustBookChapter {
-        number: 20,
+        number: 21,
         title: "Projeto Final: Servidor Web Multithreaded",
         summary: "Projeto final: TCP listener, parsing de requisições HTTP e criação de um ThreadPool com canais.",
         topics: &["std::net::TcpListener", "HTTP parsing", "ThreadPool", "graceful shutdown"],
@@ -6104,9 +6151,14 @@ mod tests {
 
     #[test]
     fn capitulos_do_livro_oficial_estao_completos() {
-        assert_eq!(RUST_BOOK_CHAPTERS.len(), 20, "o livro oficial tem 20 capítulos");
-        for ch in RUST_BOOK_CHAPTERS {
-            assert!(ch.number >= 1 && ch.number <= 20);
+        assert_eq!(RUST_BOOK_CHAPTERS.len(), 21, "o livro oficial (edição atual) tem 21 capítulos");
+        for (i, ch) in RUST_BOOK_CHAPTERS.iter().enumerate() {
+            assert_eq!(ch.number, i + 1, "capítulos em ordem e sem buraco");
+            assert!(
+                ch.web_url_en.contains(&format!("/ch{:02}-00-", ch.number)),
+                "link em inglês do capítulo {} aponta para outro capítulo",
+                ch.number
+            );
             assert!(!ch.title.is_empty());
             assert!(!ch.summary.is_empty());
             assert!(!ch.topics.is_empty());

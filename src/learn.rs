@@ -29,6 +29,28 @@ pub struct Lesson {
     pub challenge: &'static str,
 }
 
+impl Lesson {
+    fn en(&self, lang: crate::i18n::Lang) -> Option<&'static crate::conteudo_en::LicaoEn> {
+        if lang == crate::i18n::Lang::En {
+            crate::conteudo_en::licao(self.id)
+        } else {
+            None
+        }
+    }
+    pub fn title_in(&self, lang: crate::i18n::Lang) -> &'static str {
+        self.en(lang).map_or(self.title, |e| e.title)
+    }
+    pub fn summary_in(&self, lang: crate::i18n::Lang) -> &'static str {
+        self.en(lang).map_or(self.summary, |e| e.summary)
+    }
+    pub fn explanation_in(&self, lang: crate::i18n::Lang) -> &'static str {
+        self.en(lang).map_or(self.explanation, |e| e.explanation)
+    }
+    pub fn challenge_in(&self, lang: crate::i18n::Lang) -> &'static str {
+        self.en(lang).map_or(self.challenge, |e| e.challenge)
+    }
+}
+
 /// Catálogo de lições ordenadas progressivamente do absoluto zero ao primeiro projeto.
 pub const LESSONS: &[Lesson] = &[
     Lesson {

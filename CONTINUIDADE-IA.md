@@ -101,6 +101,7 @@ Linha de comando útil: `search`, `show dono/repo`, `verify dono/repo`, `downloa
 - **B1**: links do Livro conferidos um a um (44): 6 com 404 e 4 que só redirecionavam foram trocados pelos da edição atual (21 capítulos: 17 = async, 18 = OOP, 19 = padrões, 20 = avançados, 21 = projeto final). A tradução `rust-br` é de edição antiga: o capítulo 19 aponta para "more lifetimes" e o projeto final, sem tradução, abre em inglês. [Pendente] A lista ainda tem 20 capítulos (falta o 17, async) e a numeração 17–20 é da edição antiga.
 - **B6**: `egui_extras` só com `file`, `http` e `image` (sem SVG, GIF e WebP).
 - **B8**: `[profile.release]` com `strip`, `lto` e `codegen-units = 1`.
+- **05/12 (depois, pedido "pode fazer as ações recomendadas")**: Livro com os **21 capítulos** da edição atual (17 = async; 18–21 renumerados; teste confere ordem e se o link em inglês é do mesmo capítulo). **B5 resolvido**: `src/conteudo_en.rs` traz o inglês das 30 lições, dos 122 itens da Biblioteca, dos 21 capítulos e dos rótulos (nível, categoria); `Lesson::title_in/summary_in/explanation_in/challenge_in`, `RustLibItem::summary_in/description_in`, `RustBookChapter::title_in/summary_in` e `conteudo_en::rotulo` escolhem pelo idioma. O código dos exemplos continua em português. Testes exigem tradução para todo item (137 testes). Texto novo de lição/biblioteca = tradução nova em `conteudo_en.rs`.
 
 ## Estado em 01/12/2026
 

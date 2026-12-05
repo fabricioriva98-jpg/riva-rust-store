@@ -27,6 +27,7 @@ impl StoreGui {
 
     /// Renderiza a tela completa de Aprendizado e Programação em Rust.
     pub(super) fn render_learn_rust(&mut self, ui: &mut egui::Ui) {
+        let lang = self.lang;
         let lesson_count = LESSONS.len();
         if self.learn_lesson_idx >= lesson_count {
             self.learn_lesson_idx = 0;
@@ -102,7 +103,7 @@ impl StoreGui {
                     let prev_idx = self.learn_lesson_idx;
                     egui::ComboBox::from_id_salt("learn_lesson_combo")
                         .width(320.0)
-                        .selected_text(current_lesson.title)
+                        .selected_text(current_lesson.title_in(lang))
                         .show_ui(ui, |ui| {
                             for (idx, l) in LESSONS.iter().enumerate() {
                                 if self.learn_level_filter == 1 && l.level != "Básico" {
@@ -114,7 +115,7 @@ impl StoreGui {
                                 if self.learn_level_filter == 3 && l.level != "Avançado" {
                                     continue;
                                 }
-                                if ui.selectable_value(&mut self.learn_lesson_idx, idx, l.title).clicked() {
+                                if ui.selectable_value(&mut self.learn_lesson_idx, idx, l.title_in(lang)).clicked() {
                                     // Se mudou de lição, carrega o código inicial correspondente
                                     if self.learn_lesson_idx != prev_idx {
                                         self.learn_code_input = LESSONS[self.learn_lesson_idx].initial_code.to_string();
@@ -206,7 +207,7 @@ impl StoreGui {
                                 ui.horizontal(|ui| {
                                     draw_pill(
                                         ui,
-                                        current_lesson.level,
+                                        crate::conteudo_en::rotulo(lang, current_lesson.level),
                                         if current_lesson.level == "Básico" {
                                             Color32::from_rgb(30, 110, 60)
                                         } else if current_lesson.level == "Intermediário" {
@@ -215,10 +216,10 @@ impl StoreGui {
                                             Color32::from_rgb(140, 45, 175)
                                         },
                                     );
-                                    draw_pill(ui, current_lesson.category, Color32::from_rgb(35, 85, 155));
+                                    draw_pill(ui, crate::conteudo_en::rotulo(lang, current_lesson.category), Color32::from_rgb(35, 85, 155));
                                     ui.add_space(4.0);
                                     ui.label(
-                                        RichText::new(current_lesson.title)
+                                        RichText::new(current_lesson.title_in(lang))
                                             .size(16.5)
                                             .strong()
                                             .color(Color32::WHITE),
@@ -227,7 +228,7 @@ impl StoreGui {
 
                                 ui.add_space(4.0);
                                 ui.label(
-                                    RichText::new(current_lesson.summary)
+                                    RichText::new(current_lesson.summary_in(lang))
                                         .size(12.5)
                                         .color(Color32::from_rgb(170, 185, 210)),
                                 );
@@ -238,7 +239,7 @@ impl StoreGui {
 
                                 // Texto detalhado da explicação
                                 ui.label(
-                                    RichText::new(current_lesson.explanation)
+                                    RichText::new(current_lesson.explanation_in(lang))
                                         .size(13.0)
                                         .color(Color32::from_rgb(220, 228, 240)),
                                 );
@@ -261,7 +262,7 @@ impl StoreGui {
                                         });
                                         ui.add_space(4.0);
                                         ui.label(
-                                            RichText::new(current_lesson.challenge)
+                                            RichText::new(current_lesson.challenge_in(lang))
                                                 .size(12.5)
                                                 .color(Color32::from_rgb(205, 220, 245)),
                                         );

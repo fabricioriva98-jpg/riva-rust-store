@@ -9,6 +9,7 @@ mod attestation;
 mod brand;
 mod catalog_sign;
 mod community;
+mod conteudo_en;
 mod crates_io;
 mod forge;
 mod i18n;

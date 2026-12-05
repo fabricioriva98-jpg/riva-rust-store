@@ -74,6 +74,7 @@ impl StoreGui {
 
     /// Renderiza a seção de Módulos e Crates (45+).
     fn render_rust_crates_section(&mut self, ui: &mut egui::Ui) {
+        let lang = self.lang;
         if self.rust_lib_selected_idx >= RUST_LIBS.len() {
             self.rust_lib_selected_idx = 0;
         }
@@ -192,7 +193,7 @@ impl StoreGui {
 
                                     ui.add_space(2.0);
                                     ui.label(
-                                        RichText::new(item.summary)
+                                        RichText::new(item.summary_in(lang))
                                             .size(11.5)
                                             .color(Color32::from_rgb(160, 175, 195)),
                                     );
@@ -215,7 +216,7 @@ impl StoreGui {
                             .inner_margin(egui::Margin::same(14))
                             .show(ui, |ui| {
                                 ui.horizontal(|ui| {
-                                    draw_pill(ui, current_lib.category.label(), Color32::from_rgb(35, 75, 140));
+                                    draw_pill(ui, crate::conteudo_en::rotulo(lang, current_lib.category.label()), Color32::from_rgb(35, 75, 140));
                                     ui.add_space(4.0);
                                     ui.label(
                                         RichText::new(current_lib.name)
@@ -227,7 +228,7 @@ impl StoreGui {
 
                                 ui.add_space(4.0);
                                 ui.label(
-                                    RichText::new(current_lib.summary)
+                                    RichText::new(current_lib.summary_in(lang))
                                         .size(12.5)
                                         .color(Color32::from_rgb(180, 195, 220)),
                                 );
@@ -237,7 +238,7 @@ impl StoreGui {
                                 ui.add_space(8.0);
 
                                 ui.label(
-                                    RichText::new(current_lib.description)
+                                    RichText::new(current_lib.description_in(lang))
                                         .size(13.0)
                                         .color(Color32::from_rgb(220, 228, 240)),
                                 );
@@ -340,6 +341,7 @@ impl StoreGui {
 
     /// Renderiza o diretório completo e opções do Livro Oficial de Rust (PDF & Web).
     fn render_rust_book_section(&mut self, ui: &mut egui::Ui) {
+        let lang = self.lang;
         // ─── CARD PRINCIPAL DO LIVRO ───────────────────────────────────────
         egui::Frame::NONE
             .fill(Color32::from_rgb(20, 26, 38))
@@ -444,7 +446,7 @@ impl StoreGui {
                                 );
                                 ui.add_space(4.0);
                                 ui.label(
-                                    RichText::new(ch.title)
+                                    RichText::new(ch.title_in(lang))
                                         .strong()
                                         .size(13.5)
                                         .color(Color32::WHITE),
@@ -462,7 +464,7 @@ impl StoreGui {
 
                             ui.add_space(4.0);
                             ui.label(
-                                RichText::new(ch.summary)
+                                RichText::new(ch.summary_in(lang))
                                     .size(12.0)
                                     .color(Color32::from_rgb(165, 180, 200)),
                             );
